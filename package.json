@@ -1,0 +1,35 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Twiggy Genie — AI-powered food ordering platform with Commerce API, Remote MCP Server, and Genie Web App",
+  "engines": {
+    "node": ">=22.12.0 <25",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "prisma:validate": "prisma validate",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:diff": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
+    "db:seed": "tsx prisma/seed.ts",
+    "test:db": "vitest run tests/db-milestone3.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.0.0",
+    "@prisma/client": "^7.0.0",
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "prisma": "^7.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

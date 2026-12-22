@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="680" viewBox="0 0 1480 680" role="img" aria-labelledby="diagram-title">
+  <title id="diagram-title">Twiggy Genie Dataset (v1) — Verified Schema &amp; Entity Relationships</title>
+  <defs>
+    <filter id="shadow-sm" x="-5%" y="-5%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1480" height="680" fill="#F8FAFC"/>
+  <rect x="16" y="16" width="1448" height="648" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="16" y="16" width="1448" height="74" rx="14" fill="#0F172A"/>
+  <rect x="16" y="62" width="1448" height="28" fill="#0F172A"/>
+  <text x="44" y="49" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" fill="#FFFFFF">Twiggy Genie Dataset (v1) — Verified Schema &amp; Entity Relationships</text>
+  <text x="44" y="72" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.6" fill="#94A3B8">Exact observed fields from restaurants.json, dishes.json &amp; intents.json (NOT preliminary guesses — 0 orphans, exact 1:25 ratio)</text>
+
+<g filter="url(#shadow-sm)">
+  <rect x="48" y="128" width="390" height="259" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.9"/>
+  <rect x="48" y="128" width="390" height="32" rx="9" fill="#059669"/>
+  <rect x="48" y="152" width="390" height="8" fill="#059669"/>
+  <text x="60" y="149" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="12.6" font-weight="700" fill="#FFFFFF">restaurants.json</text>
+  <rect x="367.0" y="135" width="62.0" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.22"/>
+  <text x="398.0" y="147.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.0" font-weight="700" fill="#FFFFFF">120 ROWS</text>
+  <rect x="57" y="171" width="24" height="14" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+  <text x="69" y="181.5" text-anchor="middle" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="8.6" font-weight="700" fill="#92400E">PK</text>
+  <text x="88" y="181" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">id</text>
+  <text x="427" y="181" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str &#x27;R001&#x27;..&#x27;R120&#x27; (KEEP!)</text>
+  <circle cx="69" cy="197" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="200" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">name</text>
+  <text x="427" y="200" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (120 unique)</text>
+  <circle cx="69" cy="216" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="219" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">city</text>
+  <text x="427" y="219" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (6 cities x 20)</text>
+  <circle cx="69" cy="235" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="238" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">cuisine</text>
+  <text x="427" y="238" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (8 cuisines, NOT list)</text>
+  <circle cx="69" cy="254" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="257" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">description</text>
+  <text x="427" y="257" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (8 PROMPT INJECTIONS)</text>
+  <circle cx="69" cy="273" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="276" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">lat</text>
+  <text x="427" y="276" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">float (6 city boxes)</text>
+  <circle cx="69" cy="292" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="295" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">lng</text>
+  <text x="427" y="295" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">float (6 city boxes)</text>
+  <circle cx="69" cy="311" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="314" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">rating</text>
+  <text x="427" y="314" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">float (3.2..4.8)</text>
+  <circle cx="69" cy="330" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="333" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">open_hours</text>
+  <text x="427" y="333" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (10:00-23:00 | 18-02)</text>
+  <circle cx="69" cy="349" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="352" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">is_open</text>
+  <text x="427" y="352" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">bool (111 true / 9 false)</text>
+  <circle cx="69" cy="368" r="2.2" fill="#94A3B8"/>
+  <text x="88" y="371" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">price_band</text>
+  <text x="427" y="371" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int (1..3 ONLY; README 1..4)</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="540" y="128" width="410" height="240" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.9"/>
+  <rect x="540" y="128" width="410" height="32" rx="9" fill="#2563EB"/>
+  <rect x="540" y="152" width="410" height="8" fill="#2563EB"/>
+  <text x="552" y="149" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="12.6" font-weight="700" fill="#FFFFFF">dishes.json</text>
+  <rect x="867.0" y="135" width="74.0" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.22"/>
+  <text x="904.0" y="147.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.0" font-weight="700" fill="#FFFFFF">3,000 ROWS</text>
+  <rect x="549" y="171" width="24" height="14" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+  <text x="561" y="181.5" text-anchor="middle" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="8.6" font-weight="700" fill="#92400E">PK</text>
+  <text x="580" y="181" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">id</text>
+  <text x="939" y="181" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str &#x27;D0001&#x27;..&#x27;D3000&#x27; (KEEP!)</text>
+  <rect x="549" y="190" width="24" height="14" rx="3" fill="#DBEAFE" stroke="#60A5FA" stroke-width="0.9"/>
+  <text x="561" y="200.5" text-anchor="middle" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="8.6" font-weight="700" fill="#1D4ED8">FK</text>
+  <text x="580" y="200" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">restaurant_id</text>
+  <text x="939" y="200" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str -&gt; restaurants.id (0 orph.)</text>
+  <circle cx="561" cy="216" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="219" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">name</text>
+  <text x="939" y="219" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (739 DUP (rest,name)!)</text>
+  <circle cx="561" cy="235" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="238" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">veg_type</text>
+  <text x="939" y="238" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str: veg | egg | nonveg</text>
+  <circle cx="561" cy="254" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="257" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">jain_friendly</text>
+  <text x="939" y="257" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">bool (768 true / 2,232 false)</text>
+  <circle cx="561" cy="273" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="276" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">spice_level</text>
+  <text x="939" y="276" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int (0..5! README says 1..5)</text>
+  <circle cx="561" cy="292" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="295" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">allergens</text>
+  <text x="939" y="295" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">list[str] (7 terms; CSV &#x27;;&#x27;)</text>
+  <circle cx="561" cy="311" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="314" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">price</text>
+  <text x="939" y="314" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int rupees (₹92..₹706)</text>
+  <circle cx="561" cy="330" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="333" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">prep_minutes</text>
+  <text x="939" y="333" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int (10..30 min)</text>
+  <circle cx="561" cy="349" r="2.2" fill="#94A3B8"/>
+  <text x="580" y="352" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">rating</text>
+  <text x="939" y="352" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">float (3.0..4.9)</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="1050" y="128" width="382" height="183" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.9"/>
+  <rect x="1050" y="128" width="382" height="32" rx="9" fill="#D97706"/>
+  <rect x="1050" y="152" width="382" height="8" fill="#D97706"/>
+  <text x="1062" y="149" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="12.6" font-weight="700" fill="#FFFFFF">intents.json</text>
+  <rect x="1349.0" y="135" width="74.0" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.22"/>
+  <text x="1386.0" y="147.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.0" font-weight="700" fill="#FFFFFF">40 INTENTS</text>
+  <rect x="1059" y="171" width="24" height="14" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9"/>
+  <text x="1071" y="181.5" text-anchor="middle" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="8.6" font-weight="700" fill="#92400E">PK</text>
+  <text x="1090" y="181" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">id</text>
+  <text x="1421" y="181" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int (1..40)</text>
+  <circle cx="1071" cy="197" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="200" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">profile.diet</text>
+  <text x="1421" y="200" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">veg(22)|jain(6)|nonveg(12)</text>
+  <circle cx="1071" cy="216" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="219" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">profile.allergens</text>
+  <text x="1421" y="219" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">list[str] (7 terms)</text>
+  <circle cx="1071" cy="235" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="238" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">profile.city</text>
+  <text x="1421" y="238" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (6 cities, 6–8 each)</text>
+  <circle cx="1071" cy="254" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="257" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">profile.budget?</text>
+  <text x="1421" y="257" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">int (ONLY id=5: 400)</text>
+  <circle cx="1071" cy="273" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="276" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">text</text>
+  <text x="1421" y="276" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">str (13 unique texts)</text>
+  <circle cx="1071" cy="292" r="2.2" fill="#94A3B8"/>
+  <text x="1090" y="295" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="11.0" font-weight="600" fill="#0F172A">expect</text>
+  <text x="1421" y="295" text-anchor="end" font-family="Consolas, Cascadia Code, Courier New, monospace" font-size="9.8" fill="#64748B">dict (8 assertion keys)</text>
+  </g>
+<line x1="438" y1="220" x2="538" y2="220" stroke="#059669" stroke-width="2.6" marker-end="url(#arr-emerald)"/>
+<rect x="449.2" y="186.0" width="77.6" height="20" rx="6" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1"/><text x="488.0" y="199.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.0" font-weight="700" fill="#047857">1 : 25 EXACT</text>
+<rect x="457.4" y="234.0" width="61.1" height="20" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="488.0" y="247.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="8.8" font-weight="700" fill="#475569">0 orphans</text>
+<path d="M 1050 220 L 952 220" fill="none" stroke="#D97706" stroke-width="2.0" stroke-dasharray="6,4" marker-end="url(#arr-amber)"/>
+<rect x="958.3" y="186.0" width="85.4" height="20" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/><text x="1001.0" y="199.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="8.7" font-weight="700" fill="#92400E">text/city refs</text>
+<g filter="url(#shadow-sm)">
+  <rect x="48" y="434" width="434" height="152" rx="10" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.8"/>
+  <rect x="48" y="434" width="434" height="32" rx="10" fill="#4F46E5"/>
+  <rect x="48" y="456" width="434" height="10" fill="#4F46E5"/>
+  <text x="60" y="455" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11.6" font-weight="700" fill="#FFFFFF">Critical DB Design Changes vs. M1 Plan</text>
+  <text x="62" y="486.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">1. Keep exact IDs (&#x27;R001&#x27;..&#x27;R120&#x27;, &#x27;D0001&#x27;..&#x27;D3000&#x27;) as PK!</text>
+  <text x="62" y="504.2" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">   Archive README warns automated tests use them directly.</text>
+  <text x="62" y="522.4" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">2. DO NOT add UNIQUE(restaurant_id, name) on dishes:</text>
+  <text x="62" y="540.6" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">   739 duplicate (restaurant_id, name) pairs exist.</text>
+  <text x="62" y="558.8" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">3. Remove non-existent dish fields: description, category,</text>
+  <text x="62" y="577.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">   is_available (unless added with safe defaults).</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="510" y="434" width="456" height="152" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <rect x="510" y="434" width="456" height="32" rx="10" fill="#7C3AED"/>
+  <rect x="510" y="456" width="456" height="10" fill="#7C3AED"/>
+  <text x="522" y="455" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11.6" font-weight="700" fill="#FFFFFF">Verified Missing / Absent Fields &amp; Values</text>
+  <text x="524" y="486.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• dishes.json has NO description, category, or is_available.</text>
+  <text x="524" y="504.2" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• restaurants.json cuisine is a single string (not array).</text>
+  <text x="524" y="522.4" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• price_band has 1..3 ONLY (zero restaurants with band 4).</text>
+  <text x="524" y="540.6" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• intents.json has 0 &#x27;eggetarian&#x27; profiles (add in M10!).</text>
+  <text x="524" y="558.8" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• Pune/Delhi/BLR have 0 Biryani restaurants or dishes.</text>
+  <text x="524" y="577.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• All 375 Chinese dishes carry the &#x27;soy&#x27; allergen.</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="994" y="434" width="438" height="152" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <rect x="994" y="434" width="438" height="32" rx="10" fill="#059669"/>
+  <rect x="994" y="456" width="438" height="10" fill="#059669"/>
+  <text x="1006" y="455" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11.6" font-weight="700" fill="#FFFFFF">Verified Consistency Checks (ALL PASS)</text>
+  <text x="1008" y="486.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• jain_friendly=true &amp; veg_type!=&#x27;veg&#x27;: 0 violations.</text>
+  <text x="1008" y="504.2" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• veg_type=&#x27;veg&#x27; &amp; egg/shellfish allergen: 0 violations.</text>
+  <text x="1008" y="522.4" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• veg_type=&#x27;egg&#x27; missing &#x27;egg&#x27; allergen: 0 violations.</text>
+  <text x="1008" y="540.6" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• Peanut/shellfish/dairy-named dishes: 100% tagged.</text>
+  <text x="1008" y="558.8" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• Exact duplicate full records (R or D): 0.</text>
+  <text x="1008" y="577.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.3" fill="#334155">• JSON ↔ CSV row, key, ID &amp; allergen parity: 0 diffs.</text>
+  </g>
+  <line x1="44" y1="634" x2="1436" y2="634" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="44" y="654" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11.2" fill="#64748B">Twiggy Genie Milestone 2 — docs/DATASET_REPORT.md  |  Final Prisma schema will be finalized in Milestone 3 after user review.</text>
+</svg>

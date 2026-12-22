@@ -1,0 +1,30 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build & generated artifacts
+dist/
+build/
+coverage/
+src/generated/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Test outputs
+test-results/
+playwright-report/
+
+# Official challenge dataset (keep locally; do not redistribute publicly until licensed/permitted)
+data/

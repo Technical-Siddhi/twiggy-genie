@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="820" viewBox="0 0 1520 820" role="img" aria-labelledby="diagram-title">
+  <title id="diagram-title">Twiggy Genie — 12-Milestone Development Roadmap</title>
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadow-sm" x="-5%" y="-5%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4F46E5"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="1520" height="820" fill="#F8FAFC"/>
+  <rect x="16" y="16" width="1488" height="788" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header Bar -->
+  <rect x="16" y="16" width="1488" height="76" rx="14" fill="#0F172A"/>
+  <rect x="16" y="64" width="1488" height="28" fill="#0F172A"/>
+  <text x="44" y="50" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">Twiggy Genie — 12-Milestone Development Roadmap</text>
+  <text x="44" y="74" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="13" font-weight="400" fill="#94A3B8">Dependency-ordered delivery plan from Project Planning through live deployment (kept online through 31 January 2027)</text>
+
+<rect x="44" y="118" width="340" height="538" rx="12" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.5"/>
+<rect x="44" y="118" width="340" height="36" rx="12" fill="#4F46E5"/>
+<rect x="44" y="142" width="340" height="12" fill="#4F46E5"/>
+<text x="214" y="141" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">PHASE 1: FOUNDATION</text>
+<rect x="408" y="118" width="340" height="538" rx="12" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5"/>
+<rect x="408" y="118" width="340" height="36" rx="12" fill="#0D9488"/>
+<rect x="408" y="142" width="340" height="12" fill="#0D9488"/>
+<text x="578" y="141" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">PHASE 2: BACKEND &amp; MCP</text>
+<rect x="772" y="118" width="340" height="538" rx="12" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.5"/>
+<rect x="772" y="118" width="340" height="36" rx="12" fill="#2563EB"/>
+<rect x="772" y="142" width="340" height="12" fill="#2563EB"/>
+<text x="942" y="141" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">PHASE 3: UI &amp; HARDENING</text>
+<rect x="1136" y="118" width="340" height="538" rx="12" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.5"/>
+<rect x="1136" y="118" width="340" height="36" rx="12" fill="#059669"/>
+<rect x="1136" y="142" width="340" height="12" fill="#059669"/>
+<text x="1306" y="141" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">PHASE 4: TEST &amp; LAUNCH</text>
+<g filter="url(#shadow-sm)">
+  <rect x="64" y="174" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+  <rect x="64" y="174" width="300" height="32" rx="10" fill="#D97706"/>
+  <rect x="64" y="196" width="300" height="10" fill="#D97706"/>
+  <text x="76" y="195" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M1: Project Planning</text>
+  <rect x="298.9" y="181" width="56.1" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="326.9" y="193.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#D97706">CURRENT</text>
+  <text x="78" y="225.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">7 planning docs + 5 visual diagrams</text>
+  <text x="78" y="241.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Tech stack &amp; risk review</text>
+  <text x="78" y="258.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Gate: User approval before M2</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="64" y="326" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.8"/>
+  <rect x="64" y="326" width="300" height="32" rx="10" fill="#4F46E5"/>
+  <rect x="64" y="348" width="300" height="10" fill="#4F46E5"/>
+  <text x="76" y="347" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M2: Dataset Inspection</text>
+  <rect x="286.3" y="333" width="68.7" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="320.6" y="345.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#4F46E5">NEXT GATE</text>
+  <text x="78" y="377.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Download official ZIP dataset</text>
+  <text x="78" y="393.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Verify 120 / 3,000 / 40 counts</text>
+  <text x="78" y="410.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Inspect fields, nulls, 40 intents</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="64" y="478" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.8"/>
+  <rect x="64" y="478" width="300" height="32" rx="10" fill="#4338CA"/>
+  <rect x="64" y="500" width="300" height="10" fill="#4338CA"/>
+  <text x="76" y="499" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M3: DB Design &amp; Setup</text>
+  <rect x="305.0" y="485" width="50.0" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="330.0" y="497.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#4338CA">PRISMA</text>
+  <text x="78" y="529.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Finalize schema from real data</text>
+  <text x="78" y="545.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">PostgreSQL setup (non-expiring)</text>
+  <text x="78" y="562.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Idempotent migrations &amp; seed</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="428" y="174" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8"/>
+  <rect x="428" y="174" width="300" height="32" rx="10" fill="#2563EB"/>
+  <rect x="428" y="196" width="300" height="10" fill="#2563EB"/>
+  <text x="440" y="195" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M4: Commerce API</text>
+  <rect x="662.9" y="181" width="56.1" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="690.9" y="193.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#2563EB">FASTIFY</text>
+  <text x="442" y="225.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Auth + POST /api/eval/token</text>
+  <text x="442" y="241.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Filters, ETA, diet/allergen guards</text>
+  <text x="442" y="258.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Orders + Status Simulator</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="428" y="326" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <rect x="428" y="326" width="300" height="32" rx="10" fill="#7C3AED"/>
+  <rect x="428" y="348" width="300" height="10" fill="#7C3AED"/>
+  <text x="440" y="347" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M5: Remote MCP Server</text>
+  <rect x="662.9" y="333" width="56.1" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="690.9" y="345.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#7C3AED">8 TOOLS</text>
+  <text x="442" y="377.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Streamable HTTP (/mcp)</text>
+  <text x="442" y="393.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Auth middleware + Zod schemas</text>
+  <text x="442" y="410.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Verify SDK v1 vs v2 era compat.</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="428" y="478" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.8"/>
+  <rect x="428" y="478" width="300" height="32" rx="10" fill="#0D9488"/>
+  <rect x="428" y="500" width="300" height="10" fill="#0D9488"/>
+  <text x="440" y="499" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M6: AI Agent &amp; Gemini</text>
+  <rect x="662.9" y="485" width="56.1" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="690.9" y="497.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#0D9488">ADAPTER</text>
+  <text x="442" y="529.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Multi-turn edits + 1 clarifier</text>
+  <text x="442" y="545.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Preview + explicit &#x27;yes&#x27; (&gt;₹2k)</text>
+  <text x="442" y="562.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Streaming + injection guard</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="792" y="174" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.8"/>
+  <rect x="792" y="174" width="300" height="32" rx="10" fill="#4F46E5"/>
+  <rect x="792" y="196" width="300" height="10" fill="#4F46E5"/>
+  <text x="804" y="195" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M7: Genie Frontend</text>
+  <rect x="1033.0" y="181" width="50.0" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1058.0" y="193.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#4F46E5">REACT</text>
+  <text x="806" y="225.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Chat UI + live SSE streaming</text>
+  <text x="806" y="241.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Visible tool-call inspector</text>
+  <text x="806" y="258.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Live cart + Confirmation modal</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="792" y="326" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8"/>
+  <rect x="792" y="326" width="300" height="32" rx="10" fill="#2563EB"/>
+  <rect x="792" y="348" width="300" height="10" fill="#2563EB"/>
+  <text x="804" y="347" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M8: Full-System Integration</text>
+  <rect x="1020.6" y="333" width="62.4" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1051.8" y="345.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#2563EB">E2E FLOW</text>
+  <text x="806" y="377.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Wire UI -&gt; Agent -&gt; MCP -&gt; API</text>
+  <text x="806" y="393.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Test external MCP client access</text>
+  <text x="806" y="410.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Error handling &amp; cart sync</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="792" y="478" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+  <rect x="792" y="478" width="300" height="32" rx="10" fill="#D97706"/>
+  <rect x="792" y="500" width="300" height="10" fill="#D97706"/>
+  <text x="804" y="499" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M9: Security Implementation</text>
+  <rect x="1033.0" y="485" width="50.0" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1058.0" y="497.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#D97706">HARDEN</text>
+  <text x="806" y="529.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Cross-user isolation tests</text>
+  <text x="806" y="545.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Confirmation TTL &amp; idempotency</text>
+  <text x="806" y="562.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Rate limit, CORS, sanitization</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="1156" y="174" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <rect x="1156" y="174" width="300" height="32" rx="10" fill="#059669"/>
+  <rect x="1156" y="196" width="300" height="10" fill="#059669"/>
+  <text x="1168" y="195" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M10: Testing &amp; Evaluation</text>
+  <rect x="1378.3" y="181" width="68.7" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1412.6" y="193.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#059669">25+ EVALS</text>
+  <text x="1170" y="225.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Vitest, Supertest, Playwright</text>
+  <text x="1170" y="241.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Reproducible eval script</text>
+  <text x="1170" y="258.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">25+ intents + 5 metrics report</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="1156" y="326" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#047857" stroke-width="1.8"/>
+  <rect x="1156" y="326" width="300" height="32" rx="10" fill="#047857"/>
+  <rect x="1156" y="348" width="300" height="10" fill="#047857"/>
+  <text x="1168" y="347" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M11: Live Deployment</text>
+  <rect x="1397.0" y="333" width="50.0" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1422.0" y="345.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#047857">PROD</text>
+  <text x="1170" y="377.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Vercel (UI) + Render (API/MCP)</text>
+  <text x="1170" y="393.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Managed PG (Neon/Supabase)</text>
+  <text x="1170" y="410.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Smoke tests &amp; uptime monitor</text>
+  </g>
+<g filter="url(#shadow-sm)">
+  <rect x="1156" y="478" width="300" height="122" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+  <rect x="1156" y="478" width="300" height="32" rx="10" fill="#0F766E"/>
+  <rect x="1156" y="500" width="300" height="10" fill="#0F766E"/>
+  <text x="1168" y="499" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12.1" font-weight="700" fill="#FFFFFF">M12: README &amp; Walkthrough</text>
+  <rect x="1397.0" y="485" width="50.0" height="18" rx="9" fill="#FFFFFF"/>
+  <text x="1422.0" y="497.5" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="9.2" font-weight="700" fill="#0F766E">SHIP</text>
+  <text x="1170" y="529.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">README w/ honest eval results</text>
+  <text x="1170" y="545.5" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">MCP Inspector/Claude/Cursor</text>
+  <text x="1170" y="562.0" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#475569">Keep alive thru 31 Jan 2027</text>
+  </g>
+<line x1="214" y1="296" x2="214" y2="324" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="214" y1="448" x2="214" y2="476" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="578" y1="296" x2="578" y2="324" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="578" y1="448" x2="578" y2="476" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="942" y1="296" x2="942" y2="324" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="942" y1="448" x2="942" y2="476" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="1306" y1="296" x2="1306" y2="324" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<line x1="1306" y1="448" x2="1306" y2="476" stroke="#475569" stroke-width="2.2" marker-end="url(#arr-slate)"/>
+<path d="M 364 539 L 395.0 539 L 395.0 235 L 426 235" fill="none" stroke="#4F46E5" stroke-width="2.4" marker-end="url(#arr-indigo)"/>
+<path d="M 728 539 L 759.0 539 L 759.0 235 L 790 235" fill="none" stroke="#0D9488" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+<path d="M 1092 539 L 1123.0 539 L 1123.0 235 L 1154 235" fill="none" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+<rect x="44" y="678" width="1432" height="72" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="64" y="702" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A">Operational Window &amp; Critical Deadline Check</text>
+<rect x="64" y="714" width="320" height="22" rx="6" fill="#DBEAFE" stroke="#60A5FA"/>
+<text x="224" y="729" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1E3A8A">Planning Date: 22 Dec 2026 (M1 Complete)</text>
+<rect x="404" y="714" width="460" height="22" rx="6" fill="#FEF3C7" stroke="#F59E0B"/>
+<text x="634" y="729" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#92400E">WARNING: Render Free PG expires 30 days (~21 Jan 2027) — DO NOT USE</text>
+<rect x="884" y="714" width="570" height="22" rx="6" fill="#D1FAE5" stroke="#34D399"/>
+<text x="1169" y="729" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#065F46">Mandatory Live Availability Deadline: Through 31 Jan 2027 (Neon / Supabase / Paid PG)</text>
+  <!-- Footer -->
+  <line x1="44" y1="772" x2="1476" y2="772" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="44" y="792" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="11.5" fill="#64748B">Twiggy Genie Project Plan — docs/DEVELOPMENT_ROADMAP.md  |  Strict gate policy: review completion criteria before advancing to the next milestone.</text>
+</svg>

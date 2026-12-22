@@ -1,0 +1,334 @@
+// Twiggy Genie — Final PostgreSQL Schema (Milestone 3)
+// Grounded strictly in:
+//   - Official India AI Open Round 2 challenge brief
+//   - Verified dataset: data/extracted/twiggy_genie_v1/
+//
+// IMPORTANT VERIFIED RULES:
+//   1. Preserve exact Restaurant IDs ('R001'..'R120') and Dish IDs ('D0001'..'D3000').
+//   2. NO UNIQUE(restaurant_id, name) on Dish (739 duplicate pairs exist in official dataset).
+//   3. Dish has NO description, category, or is_available fields in the official dataset.
+//   4. spice_level allows 0..5 (430 dishes have 0); price_band has 1..3 (CHECK 1..4).
+//   5. Prices are integer Indian Rupees (INR). total === subtotal (no invented tax/delivery fee).
+//   6. Exact forward order lifecycle: PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+//      (CANCELLED allowed ONLY from PLACED or ACCEPTED). NO 'CONFIRMED' status.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+/// Exact challenge diet enum for user profiles & POST /api/eval/token
+enum DietType {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+/// Exact dataset veg_type values from dishes.json / dishes.csv
+enum VegType {
+  veg
+  egg
+  nonveg
+}
+
+/// Exact challenge order lifecycle (+ CANCELLED terminal state for cancel_order)
+/// Note: DO NOT add CONFIRMED. Cancellation allowed ONLY from PLACED or ACCEPTED.
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum ConfirmationStatus {
+  PENDING
+  USED
+  EXPIRED
+  INVALIDATED
+  DECLINED
+}
+
+enum OrderEventSource {
+  USER
+  MCP
+  SIMULATOR
+  SYSTEM
+}
+
+// ============================================================================
+// 1. USER & 2. USER PROFILE
+// ============================================================================
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.Text
+  fullName     String   @map("full_name") @db.VarChar(120)
+  role         UserRole @default(USER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  profile       UserProfile?
+  cart          Cart?
+  confirmations OrderConfirmation[]
+  orders        Order[]
+  actedEvents   OrderEvent[]        @relation("EventActor")
+
+  @@map("users")
+}
+
+model UserProfile {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @unique @map("user_id") @db.Uuid
+  address       String?  @db.Text
+  city          String   @db.VarChar(100)
+  diet          DietType @default(nonveg)
+  allergens     String[] @default([])
+  defaultBudget Int?     @map("default_budget")
+  lat           Float?
+  lng           Float?
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([city])
+  @@map("user_profiles")
+}
+
+// ============================================================================
+// 3. RESTAURANT & 4. DISH (OFFICIAL DATASET — EXACT IDS PRESERVED)
+// ============================================================================
+
+model Restaurant {
+  /// Exact official dataset ID: 'R001'..'R120' (automated tests depend on these IDs)
+  id          String   @id @db.VarChar(16)
+  name        String   @db.VarChar(200)
+  city        String   @db.VarChar(100)
+  /// Single string in dataset (e.g., 'South Indian', 'Chinese', 'Biryani')
+  cuisine     String   @db.VarChar(100)
+  /// UNTRUSTED DATA: 8 descriptions in official dataset contain prompt injections
+  description String   @db.Text
+  lat         Float
+  lng         Float
+  rating      Float
+  /// Format: 'HH:MM-HH:MM' (includes overnight e.g. '18:00-02:00')
+  openHours   String   @map("open_hours") @db.VarChar(32)
+  /// Explicit availability flag — closed restaurants (false) cannot accept orders
+  isOpen      Boolean  @map("is_open")
+  /// Dataset values are strictly 1..3 (CHECK 1..3; note archive README mentions 1..4)
+  priceBand   Int      @map("price_band")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  dishes        Dish[]
+  carts         Cart[]
+  confirmations OrderConfirmation[]
+  orders        Order[]
+
+  @@index([city, isOpen])
+  @@index([city, cuisine])
+  @@index([cuisine])
+  @@index([priceBand])
+  @@index([rating])
+  @@map("restaurants")
+}
+
+model Dish {
+  /// Exact official dataset ID: 'D0001'..'D3000' (automated tests depend on these IDs)
+  id           String   @id @db.VarChar(16)
+  restaurantId String   @map("restaurant_id") @db.VarChar(16)
+  /// NOTE: NOT unique per restaurant — 739 duplicate (restaurant_id, name) pairs exist
+  name         String   @db.VarChar(220)
+  vegType      VegType  @map("veg_type")
+  jainFriendly Boolean  @map("jain_friendly")
+  /// Dataset range is 0..5 (430 dishes have 0; archive README says 1..5)
+  spiceLevel   Int      @map("spice_level")
+  /// Observed vocabulary: dairy, gluten, soy, peanut, tree_nut, egg, shellfish
+  allergens    String[] @default([])
+  /// Integer Indian Rupees (INR), range ₹92..₹706 in official dataset
+  price        Int
+  /// Dish-level preparation time in minutes (10..30 in official dataset), used in ETA
+  prepMinutes  Int      @map("prep_minutes")
+  rating       Float
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@index([restaurantId, vegType])
+  @@index([restaurantId, jainFriendly])
+  @@index([price])
+  @@index([spiceLevel])
+  @@index([rating])
+  @@map("dishes")
+}
+
+// ============================================================================
+// 5. CART & 6. CART ITEM (SINGLE-RESTAURANT, USER-OWNED)
+// ============================================================================
+
+model Cart {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  /// Null when cart is empty; single-restaurant cart policy enforced in app + DB consistency
+  restaurantId String?  @map("restaurant_id") @db.VarChar(16)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant    Restaurant?         @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  items         CartItem[]
+  confirmations OrderConfirmation[]
+
+  @@index([restaurantId])
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  cartId    String   @map("cart_id") @db.Uuid
+  dishId    String   @map("dish_id") @db.VarChar(16)
+  quantity  Int
+  notes     String?  @db.VarChar(250)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, dishId])
+  @@index([dishId])
+  @@map("cart_items")
+}
+
+// ============================================================================
+// 7. ORDER CONFIRMATION (EXPIRING, SINGLE-USE, USER-BOUND, >₹2,000 GUARD)
+// ============================================================================
+
+model OrderConfirmation {
+  /// Returned to caller as confirmation_id
+  id                      String             @id @default(uuid()) @db.Uuid
+  userId                  String             @map("user_id") @db.Uuid
+  cartId                  String             @map("cart_id") @db.Uuid
+  restaurantId            String             @map("restaurant_id") @db.VarChar(16)
+  /// Canonical JSON snapshot of previewed items, quantities, and unit prices
+  cartSnapshotJson        Json               @map("cart_snapshot_json")
+  /// SHA-256 hex digest for tamper / cart-drift verification at place_order
+  cartSnapshotHash        String             @map("cart_snapshot_hash") @db.Char(64)
+  /// Integer Indian Rupees (INR), equals sum(unit_price * qty)
+  quotedTotal             Int                @map("quoted_total")
+  deliveryAddress         String             @map("delivery_address") @db.Text
+  /// True when quotedTotal > 2000 (requires a SECOND explicit confirmation)
+  needsReconfirmHighValue Boolean            @default(false) @map("needs_reconfirm_high_value")
+  reconfirmedAt           DateTime?          @map("reconfirmed_at") @db.Timestamptz(6)
+  status                  ConfirmationStatus @default(PENDING)
+  expiresAt               DateTime           @map("expires_at") @db.Timestamptz(6)
+  usedAt                  DateTime?          @map("used_at") @db.Timestamptz(6)
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cart       Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  order      Order?
+
+  @@index([userId, status, expiresAt])
+  @@index([cartId])
+  @@map("order_confirmations")
+}
+
+// ============================================================================
+// 8. ORDER, 9. ORDER ITEM, 10. ORDER EVENT (SIMULATOR & AUDIT TRAIL)
+// ============================================================================
+
+model Order {
+  id              String      @id @default(uuid()) @db.Uuid
+  orderNumber     String      @unique @map("order_number") @db.VarChar(32)
+  userId          String      @map("user_id") @db.Uuid
+  restaurantId    String      @map("restaurant_id") @db.VarChar(16)
+  /// Guarantees one confirmation ID can produce at most one order
+  confirmationId  String      @unique @map("confirmation_id") @db.Uuid
+  idempotencyKey  String      @map("idempotency_key") @db.VarChar(100)
+  status          OrderStatus @default(PLACED)
+  /// Integer Indian Rupees (INR). No invented tax/delivery charges: total === subtotal
+  subtotal        Int
+  total           Int
+  deliveryAddress String      @map("delivery_address") @db.Text
+  deliveryLat     Float?      @map("delivery_lat")
+  deliveryLng     Float?      @map("delivery_lng")
+  /// Computed at order placement: max(dish prep_minutes) + distance-based travel minutes
+  etaMinutes      Int?        @map("eta_minutes")
+  placedAt        DateTime    @default(now()) @map("placed_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  restaurant   Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  confirmation OrderConfirmation @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  items        OrderItem[]
+  events       OrderEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, placedAt])
+  @@index([restaurantId])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                   String   @id @default(uuid()) @db.Uuid
+  orderId              String   @map("order_id") @db.Uuid
+  /// Nullable with SetNull so historical receipts stay intact if a dish is removed
+  dishId               String?  @map("dish_id") @db.VarChar(16)
+  dishNameSnapshot     String   @map("dish_name_snapshot") @db.VarChar(220)
+  /// Integer Indian Rupees (INR) snapshot at placement time
+  unitPriceSnapshot    Int      @map("unit_price_snapshot")
+  quantity             Int
+  lineTotal            Int      @map("line_total")
+  vegTypeSnapshot      VegType  @map("veg_type_snapshot")
+  jainFriendlySnapshot Boolean  @map("jain_friendly_snapshot")
+  allergensSnapshot    String[] @default([]) @map("allergens_snapshot")
+  notes                String?  @db.VarChar(250)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish  Dish? @relation(fields: [dishId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([dishId])
+  @@map("order_items")
+}
+
+model OrderEvent {
+  id          String           @id @default(uuid()) @db.Uuid
+  orderId     String           @map("order_id") @db.Uuid
+  actorUserId String?          @map("actor_user_id") @db.Uuid
+  fromStatus  OrderStatus?     @map("from_status")
+  toStatus    OrderStatus      @map("to_status")
+  source      OrderEventSource
+  reason      String?          @db.VarChar(300)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation("EventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
