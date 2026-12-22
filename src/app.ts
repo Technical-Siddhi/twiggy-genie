@@ -13,6 +13,7 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { loadConfig, type AppConfig } from "./lib/config.js";
 import { isAppError } from "./lib/errors.js";
 import { createPrismaClient } from "./lib/prisma.js";
+import { registerMcpRoutes } from "./mcp/routes.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { AuthService } from "./modules/auth/service.js";
 import { registerCartRoutes } from "./modules/cart/routes.js";
@@ -194,6 +195,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerCatalogRoutes(app, catalogService, requireAuth);
   registerCartRoutes(app, cartService, requireAuth);
   registerOrderRoutes(app, orderService, requireAuth);
+
+  // Remote Streamable HTTP MCP endpoint (/mcp) reusing domain services directly
+  registerMcpRoutes(
+    app,
+    { catalog: catalogService, cart: cartService, orders: orderService },
+    config.jwtSecret,
+  );
 
   if (config.orderSimulatorEnabled) {
     simulator.start();
