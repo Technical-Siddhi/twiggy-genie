@@ -9,6 +9,8 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
@@ -16,15 +18,27 @@
     "prisma:migrate:diff": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
     "db:seed": "tsx prisma/seed.ts",
     "test:db": "vitest run tests/db-milestone3.test.ts",
+    "test:api": "vitest run tests/guardrails.unit.test.ts tests/commerce-api.integration.test.ts",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.1",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^16.4.7",
-    "pg": "^8.13.1"
+    "fastify": "^5.12.10",
+    "fastify-type-provider-zod": "^7.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.13.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "prisma": "^7.0.0",
