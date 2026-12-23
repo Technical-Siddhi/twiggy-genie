@@ -11,9 +11,15 @@ import {
 import type pg from "pg";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { loadConfig, type AppConfig } from "./lib/config.js";
-import { isAppError } from "./lib/errors.js";
+import { AppError, isAppError } from "./lib/errors.js";
 import { createPrismaClient } from "./lib/prisma.js";
 import { registerMcpRoutes } from "./mcp/routes.js";
+import { GenieAgent } from "./modules/agent/agent.js";
+import { GeminiProvider } from "./modules/agent/providers/gemini.js";
+import { MockProvider } from "./modules/agent/providers/mock.js";
+import { registerAgentRoutes } from "./modules/agent/routes.js";
+import { ConversationStore } from "./modules/agent/store.js";
+import type { LLMProvider } from "./modules/agent/types.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { AuthService } from "./modules/auth/service.js";
 import { registerCartRoutes } from "./modules/cart/routes.js";
@@ -37,12 +43,14 @@ export interface BuiltApp {
     orders: OrderService;
   };
   simulator: OrderStatusSimulator;
+  conversationStore: ConversationStore;
 }
 
 export interface BuildAppOptions {
   prisma?: PrismaClient;
   pool?: pg.Pool | null;
   config?: Partial<AppConfig>;
+  llmProvider?: LLMProvider;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
@@ -203,6 +211,50 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     config.jwtSecret,
   );
 
+  // Genie AI Agent & SSE streaming routes (/api/chat, /api/conversations, /api/orders/:id/events)
+  const conversationStore = new ConversationStore();
+  let cachedAgent: GenieAgent | null = null;
+  const getAgent = (): GenieAgent => {
+    if (cachedAgent) return cachedAgent;
+    let provider: LLMProvider;
+    if (options.llmProvider) {
+      provider = options.llmProvider;
+    } else if (config.llmProvider === "mock") {
+      if (config.nodeEnv === "production") {
+        throw new AppError(
+          503,
+          "INTERNAL_ERROR",
+          "MockProvider cannot be used in production. Configure GEMINI_API_KEY and LLM_PROVIDER=gemini.",
+        );
+      }
+      provider = new MockProvider();
+    } else {
+      provider = new GeminiProvider({
+        apiKey: config.geminiApiKey ?? "",
+        model: config.geminiModel,
+      });
+    }
+    cachedAgent = new GenieAgent(prisma, provider, conversationStore);
+    return cachedAgent;
+  };
+
+  registerAgentRoutes(app, {
+    getAgent,
+    store: conversationStore,
+    orders: orderService,
+    simulator,
+    requireAuth,
+    resolveMcpUrl: () => {
+      if (config.mcpPublicUrl) return config.mcpPublicUrl;
+      const addr = app.server.address();
+      if (addr && typeof addr === "object") {
+        const host = addr.address === "0.0.0.0" || addr.address === "::" ? "127.0.0.1" : addr.address;
+        return `http://${host}:${addr.port}/mcp`;
+      }
+      return `http://127.0.0.1:${config.port}/mcp`;
+    },
+  });
+
   if (config.orderSimulatorEnabled) {
     simulator.start();
   }
@@ -229,5 +281,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       orders: orderService,
     },
     simulator,
+    conversationStore,
   };
 }

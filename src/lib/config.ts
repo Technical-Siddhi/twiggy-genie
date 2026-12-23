@@ -15,6 +15,10 @@ export interface AppConfig {
   rateLimitMax: number;
   rateLimitTimeWindow: string;
   bcryptRounds: number;
+  llmProvider: "gemini" | "mock";
+  geminiApiKey: string | null;
+  geminiModel: string;
+  mcpPublicUrl: string | null;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -62,5 +66,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     rateLimitMax: overrides.rateLimitMax ?? Number(process.env.RATE_LIMIT_MAX ?? 120),
     rateLimitTimeWindow: overrides.rateLimitTimeWindow ?? "1 minute",
     bcryptRounds: overrides.bcryptRounds ?? (nodeEnv === "test" ? 4 : 10),
+    llmProvider:
+      overrides.llmProvider ??
+      (process.env.LLM_PROVIDER === "mock" ? "mock" : "gemini"),
+    geminiApiKey: overrides.geminiApiKey ?? process.env.GEMINI_API_KEY ?? null,
+    geminiModel: overrides.geminiModel ?? process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
+    mcpPublicUrl: overrides.mcpPublicUrl ?? process.env.MCP_PUBLIC_URL ?? null,
   };
 }

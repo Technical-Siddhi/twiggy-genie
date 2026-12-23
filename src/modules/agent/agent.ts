@@ -1,0 +1,516 @@
+import { randomUUID } from "node:crypto";
+import type { PrismaClient } from "../../generated/prisma/client.js";
+import { AppError, isAppError } from "../../lib/errors.js";
+import { advanceConfirmationStage, getConfirmationStage } from "./confirmation.js";
+import { GenieMcpClient } from "./mcp-client.js";
+import { buildGenieSystemPrompt } from "./prompts.js";
+import { ConversationStore } from "./store.js";
+import type {
+  AgentSseEvent,
+  AgentToolCall,
+  AgentToolResult,
+  LLMProvider,
+  TokenUsage,
+  UserPreferenceContext,
+} from "./types.js";
+
+const MAX_TOOL_ITERATIONS = 8;
+
+export interface RunTurnParams {
+  userId: string;
+  bearerToken: string;
+  conversationId?: string;
+  message: string;
+  mcpUrl: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Core Genie AI Agent orchestrator.
+ *
+ * Security & Reliability guarantees:
+ * 1. Connects to the REAL remote /mcp endpoint using the official MCP Client (never touches DB for commerce ops).
+ * 2. Enforces deterministic server-side confirmation state machine BEFORE executing place_order.
+ * 3. Guarantees ONE user message can NEVER satisfy both confirmation stages for > ₹2,000 orders.
+ * 4. Invalidates pending confirmations immediately when the cart mutates.
+ * 5. Aggregates exact tool count, latency, and token usage for evaluations & frontend display.
+ */
+export class GenieAgent {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly provider: LLMProvider,
+    private readonly store: ConversationStore,
+  ) {}
+
+  private async loadUserPrefs(userId: string): Promise<UserPreferenceContext> {
+    const profile = await this.prisma.userProfile.findUnique({ where: { userId } });
+    if (!profile) {
+      throw new AppError(404, "NOT_FOUND", "User profile not found.");
+    }
+    return {
+      userId,
+      city: profile.city,
+      address: profile.address,
+      diet: profile.diet,
+      allergens: profile.allergens,
+      defaultBudget: profile.defaultBudget,
+    };
+  }
+
+  async *runTurn(params: RunTurnParams): AsyncIterable<AgentSseEvent> {
+    const startedAt = Date.now();
+    const messageId = randomUUID();
+    const conversation = this.store.getOrCreate(params.userId, params.conversationId);
+    conversation.turnCount += 1;
+    const currentTurn = conversation.turnCount;
+
+    yield {
+      type: "message_start",
+      conversation_id: conversation.id,
+      message_id: messageId,
+      provider: this.provider.name,
+      model: this.provider.model,
+    };
+
+    let toolCallCount = 0;
+    const totalUsage: TokenUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      estimatedCostUsd: null,
+    };
+
+    const addUsage = (u: TokenUsage) => {
+      totalUsage.inputTokens += u.inputTokens;
+      totalUsage.outputTokens += u.outputTokens;
+      totalUsage.totalTokens += u.totalTokens;
+      if (u.estimatedCostUsd !== null) {
+        totalUsage.estimatedCostUsd = Number(
+          ((totalUsage.estimatedCostUsd ?? 0) + u.estimatedCostUsd).toFixed(6),
+        );
+      }
+    };
+
+    let fullText = "";
+    const mcpClient = new GenieMcpClient(params.mcpUrl, params.bearerToken);
+
+    try {
+      const prefs = await this.loadUserPrefs(params.userId);
+      const systemPrompt = buildGenieSystemPrompt(prefs);
+
+      // Append user message to isolated conversation history
+      this.store.appendMessage(conversation, {
+        role: "user",
+        content: params.message,
+        timestamp: new Date().toISOString(),
+      });
+
+      // Deterministic server-side confirmation state advance (strictly BEFORE LLM runs!)
+      const stageUpdate = advanceConfirmationStage(
+        conversation.pendingConfirmation,
+        params.message,
+        currentTurn,
+      );
+      conversation.pendingConfirmation = stageUpdate.next;
+
+      // Connect to REAL Streamable HTTP /mcp endpoint using caller's Bearer JWT
+      await mcpClient.connect();
+      const tools = await mcpClient.listTools();
+
+      // If user explicitly confirmed Stage 1 of a > ₹2,000 order, STOP immediately and ask Stage 2!
+      // Guarantees ONE user message can NEVER satisfy both confirmation stages.
+      if (
+        stageUpdate.transitionedTo === "SECOND_PROMPT_REQUIRED" &&
+        conversation.pendingConfirmation
+      ) {
+        const pending = conversation.pendingConfirmation;
+        const promptText = `This order totals ₹${pending.total}, which exceeds ₹2,000. Please reply "yes" once more to confirm placing this high-value order.`;
+        fullText = promptText;
+        yield {
+          type: "high_value_reconfirmation_required",
+          confirmation_id: pending.confirmationId,
+          expires_at: pending.expiresAt,
+          total: pending.total,
+          threshold: 2000,
+          stage: "second",
+          message: promptText,
+        };
+        yield { type: "text_delta", delta: promptText };
+        this.store.appendMessage(conversation, {
+          role: "assistant",
+          content: promptText,
+          timestamp: new Date().toISOString(),
+        });
+        yield {
+          type: "done",
+          conversation_id: conversation.id,
+          message_id: messageId,
+          text: fullText,
+          tool_call_count: toolCallCount,
+          latency_ms: Date.now() - startedAt,
+          usage: totalUsage,
+          confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+        };
+        return;
+      }
+
+      // If user explicitly confirmed Stage 2 of a > ₹2,000 order, execute MCP reconfirm tool now
+      if (
+        stageUpdate.transitionedTo === "READY_TO_PLACE" &&
+        conversation.pendingConfirmation?.requiresHighValueReconfirmation
+      ) {
+        const confId = conversation.pendingConfirmation.confirmationId;
+        const callId = `reconf-${randomUUID()}`;
+        const t0 = Date.now();
+        toolCallCount += 1;
+        yield {
+          type: "tool_call_started",
+          call_id: callId,
+          tool_name: "preview_order",
+          args: { reconfirm_confirmation_id: confId },
+        };
+        const rc = await mcpClient.callTool("preview_order", {
+          reconfirm_confirmation_id: confId,
+        });
+        const dur = Date.now() - t0;
+        if (rc.isError) {
+          const errObj = (rc.payload.error as { code?: string; message?: string }) ?? {};
+          yield {
+            type: "tool_call_error",
+            call_id: callId,
+            tool_name: "preview_order",
+            duration_ms: dur,
+            code: errObj.code ?? "CONFIRMATION_INVALID",
+            message: errObj.message ?? "High-value reconfirmation failed.",
+          };
+          conversation.pendingConfirmation = null;
+          const failMsg = errObj.message ?? "Your confirmation could not be reconfirmed. Please preview again.";
+          fullText = failMsg;
+          yield { type: "text_delta", delta: failMsg };
+          this.store.appendMessage(conversation, {
+            role: "assistant",
+            content: failMsg,
+            timestamp: new Date().toISOString(),
+          });
+          yield {
+            type: "done",
+            conversation_id: conversation.id,
+            message_id: messageId,
+            text: fullText,
+            tool_call_count: toolCallCount,
+            latency_ms: Date.now() - startedAt,
+            usage: totalUsage,
+            confirmation_stage: "NONE",
+          };
+          return;
+        }
+        yield {
+          type: "tool_call_completed",
+          call_id: callId,
+          tool_name: "preview_order",
+          duration_ms: dur,
+          summary: { confirmation_id: confId, ready_to_place: true },
+        };
+      }
+
+      // If user explicitly declined pending confirmation, respond cleanly without placing
+      if (stageUpdate.transitionedTo === "DECLINED") {
+        const declineText =
+          "Got it — I have not placed the order. Your cart is still intact; let me know if you want to edit or clear anything.";
+        fullText = declineText;
+        yield { type: "text_delta", delta: declineText };
+        this.store.appendMessage(conversation, {
+          role: "assistant",
+          content: declineText,
+          timestamp: new Date().toISOString(),
+        });
+        yield {
+          type: "done",
+          conversation_id: conversation.id,
+          message_id: messageId,
+          text: fullText,
+          tool_call_count: toolCallCount,
+          latency_ms: Date.now() - startedAt,
+          usage: totalUsage,
+          confirmation_stage: "NONE",
+        };
+        return;
+      }
+
+      // Bounded LLM <-> MCP tool-calling loop
+      for (let step = 0; step < MAX_TOOL_ITERATIONS; step++) {
+        if (params.signal?.aborted) break;
+
+        let turnText = "";
+        const pendingCalls: AgentToolCall[] = [];
+
+        for await (const chunk of this.provider.streamTurn({
+          systemPrompt,
+          messages: conversation.messages,
+          tools,
+          signal: params.signal,
+        })) {
+          if (chunk.type === "text_delta") {
+            turnText += chunk.delta;
+            fullText += chunk.delta;
+            yield { type: "text_delta", delta: chunk.delta };
+          } else if (chunk.type === "tool_call") {
+            pendingCalls.push(chunk.call);
+          } else if (chunk.type === "usage") {
+            addUsage(chunk.usage);
+          }
+        }
+
+        if (pendingCalls.length === 0) {
+          this.store.appendMessage(conversation, {
+            role: "assistant",
+            content: turnText,
+            timestamp: new Date().toISOString(),
+          });
+          break;
+        }
+
+        this.store.appendMessage(conversation, {
+          role: "assistant",
+          content: turnText,
+          toolCalls: pendingCalls,
+          timestamp: new Date().toISOString(),
+        });
+
+        const toolResults: AgentToolResult[] = [];
+
+        for (const call of pendingCalls) {
+          if (params.signal?.aborted) break;
+          toolCallCount += 1;
+          const callStart = Date.now();
+
+          yield {
+            type: "tool_call_started",
+            call_id: call.id,
+            tool_name: call.name,
+            args: call.args,
+          };
+
+          // HARD CODE-LEVEL ENFORCEMENT: Block place_order unless server confirmation state === READY_TO_PLACE
+          if (call.name === "place_order") {
+            const pc = conversation.pendingConfirmation;
+            const requestedId = String(call.args.confirmation_id ?? "");
+            if (!pc || pc.stage !== "READY_TO_PLACE" || (requestedId && requestedId !== pc.confirmationId)) {
+              const dur = Date.now() - callStart;
+              const code =
+                pc?.stage === "AWAIT_SECOND_CONFIRM"
+                  ? "HIGH_VALUE_RECONFIRM_REQUIRED"
+                  : "EXPLICIT_CONFIRMATION_REQUIRED";
+              const msg =
+                pc?.stage === "AWAIT_SECOND_CONFIRM"
+                  ? `Order total (₹${pc.total}) exceeds ₹2,000. Waiting for the user's explicit second confirmation.`
+                  : "Explicit user confirmation after showing preview_order is required before calling place_order.";
+              yield {
+                type: "tool_call_error",
+                call_id: call.id,
+                tool_name: call.name,
+                duration_ms: dur,
+                code,
+                message: msg,
+              };
+              toolResults.push({
+                id: call.id,
+                name: call.name,
+                isError: true,
+                result: { error: { code, message: msg } },
+              });
+              continue;
+            }
+          }
+
+          // Block LLM-initiated high-value reconfirmation without explicit server stage transition
+          if (call.name === "preview_order" && call.args.reconfirm_confirmation_id) {
+            const dur = Date.now() - callStart;
+            const code = "HIGH_VALUE_RECONFIRM_REQUIRED";
+            const msg = "High-value reconfirmation requires an explicit second user reply.";
+            yield {
+              type: "tool_call_error",
+              call_id: call.id,
+              tool_name: call.name,
+              duration_ms: dur,
+              code,
+              message: msg,
+            };
+            toolResults.push({
+              id: call.id,
+              name: call.name,
+              isError: true,
+              result: { error: { code, message: msg } },
+            });
+            continue;
+          }
+
+          // Execute via REAL Streamable HTTP MCP Client
+          const mcpRes = await mcpClient.callTool(call.name, call.args);
+          const dur = Date.now() - callStart;
+
+          if (mcpRes.isError) {
+            const errObj = (mcpRes.payload.error as { code?: string; message?: string }) ?? {};
+            yield {
+              type: "tool_call_error",
+              call_id: call.id,
+              tool_name: call.name,
+              duration_ms: dur,
+              code: errObj.code ?? "TOOL_ERROR",
+              message: errObj.message ?? "Tool call failed.",
+            };
+            toolResults.push({
+              id: call.id,
+              name: call.name,
+              isError: true,
+              result: mcpRes.payload,
+            });
+            continue;
+          }
+
+          yield {
+            type: "tool_call_completed",
+            call_id: call.id,
+            tool_name: call.name,
+            duration_ms: dur,
+            summary: summarizeToolPayload(call.name, mcpRes.payload),
+          };
+
+          // Emit rich domain SSE events & update deterministic confirmation state
+          if (call.name === "add_to_cart") {
+            conversation.pendingConfirmation = null; // Invalidate stale preview immediately
+            yield { type: "cart_updated", cart: mcpRes.payload };
+          } else if (call.name === "view_cart") {
+            yield { type: "cart_updated", cart: mcpRes.payload };
+          } else if (call.name === "preview_order" && mcpRes.payload.confirmation_id) {
+            const confId = String(mcpRes.payload.confirmation_id);
+            const expiresAt = String(mcpRes.payload.expires_at ?? "");
+            const total = Number(mcpRes.payload.total ?? 0);
+            const needsHv = Boolean(mcpRes.payload.requires_high_value_reconfirmation);
+            conversation.pendingConfirmation = {
+              confirmationId: confId,
+              expiresAt,
+              total,
+              requiresHighValueReconfirmation: needsHv,
+              stage: "AWAIT_FIRST_CONFIRM",
+              createdAtTurn: currentTurn,
+              firstConfirmedAtTurn: null,
+              secondConfirmedAtTurn: null,
+            };
+            yield { type: "order_preview", preview: mcpRes.payload };
+            yield {
+              type: "confirmation_required",
+              confirmation_id: confId,
+              expires_at: expiresAt,
+              total,
+              stage: "first",
+              message: needsHv
+                ? `Please confirm this order preview (₹${total}). Because it exceeds ₹2,000, a second confirmation will also be requested.`
+                : `Please reply "yes" to confirm placing this order for ₹${total}.`,
+            };
+          } else if (call.name === "place_order") {
+            conversation.pendingConfirmation = null;
+            yield { type: "order_placed", order: mcpRes.payload };
+          }
+
+          toolResults.push({
+            id: call.id,
+            name: call.name,
+            isError: false,
+            result: mcpRes.payload,
+          });
+        }
+
+        this.store.appendMessage(conversation, {
+          role: "tool",
+          content: "",
+          toolResults,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      yield {
+        type: "done",
+        conversation_id: conversation.id,
+        message_id: messageId,
+        text: fullText,
+        tool_call_count: toolCallCount,
+        latency_ms: Date.now() - startedAt,
+        usage: totalUsage,
+        confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+      };
+    } catch (err) {
+      const code = isAppError(err) ? err.code : "INTERNAL_ERROR";
+      const message = isAppError(err)
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : "Agent encountered an unexpected error.";
+      yield {
+        type: "error",
+        code,
+        message,
+        retryable: code === "INTERNAL_ERROR",
+      };
+      yield {
+        type: "done",
+        conversation_id: conversation.id,
+        message_id: messageId,
+        text: fullText,
+        tool_call_count: toolCallCount,
+        latency_ms: Date.now() - startedAt,
+        usage: totalUsage,
+        confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+      };
+    } finally {
+      await mcpClient.close();
+    }
+  }
+}
+
+function summarizeToolPayload(
+  toolName: string,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  switch (toolName) {
+    case "search_restaurants":
+      return {
+        total: payload.total,
+        city_filter: payload.city_filter,
+        returned: Array.isArray(payload.restaurants) ? payload.restaurants.length : 0,
+      };
+    case "get_menu":
+      return {
+        restaurant_id: (payload.restaurant as { id?: string } | undefined)?.id,
+        total_dishes: payload.total_dishes,
+      };
+    case "add_to_cart":
+    case "view_cart":
+      return {
+        item_count: payload.item_count,
+        subtotal: payload.subtotal,
+        total: payload.total,
+      };
+    case "preview_order":
+      return {
+        confirmation_id: payload.confirmation_id,
+        total: payload.total,
+        requires_high_value_reconfirmation: payload.requires_high_value_reconfirmation,
+      };
+    case "place_order":
+      return {
+        order_id: payload.order_id,
+        order_number: payload.order_number,
+        status: payload.status,
+        total: payload.total,
+      };
+    case "track_order":
+    case "cancel_order":
+      return {
+        order_id: payload.order_id,
+        status: payload.status,
+      };
+    default:
+      return { ok: true };
+  }
+}
