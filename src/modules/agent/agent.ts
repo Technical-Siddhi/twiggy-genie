@@ -473,17 +473,51 @@ function summarizeToolPayload(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
   switch (toolName) {
-    case "search_restaurants":
+    case "search_restaurants": {
+      const list = Array.isArray(payload.restaurants)
+        ? (payload.restaurants as Array<Record<string, unknown>>)
+        : [];
       return {
         total: payload.total,
         city_filter: payload.city_filter,
-        returned: Array.isArray(payload.restaurants) ? payload.restaurants.length : 0,
+        returned: list.length,
+        restaurants: list.slice(0, 6).map((r) => ({
+          id: r.id ?? r.restaurant_id,
+          name: r.name,
+          city: r.city,
+          cuisine: r.cuisine,
+          rating: r.rating,
+          is_open: r.is_open,
+          eta_minutes: r.eta_minutes,
+          price_band: r.price_band,
+          avg_price: r.avg_price,
+          min_price: r.min_price,
+        })),
       };
-    case "get_menu":
+    }
+    case "get_menu": {
+      const list = Array.isArray(payload.dishes)
+        ? (payload.dishes as Array<Record<string, unknown>>)
+        : [];
+      const rest = payload.restaurant as Record<string, unknown> | undefined;
       return {
-        restaurant_id: (payload.restaurant as { id?: string } | undefined)?.id,
-        total_dishes: payload.total_dishes,
+        restaurant_id: rest?.id,
+        restaurant_name: rest?.name,
+        total_dishes: payload.total_dishes ?? list.length,
+        dishes: list.slice(0, 8).map((d) => ({
+          id: d.id ?? d.dish_id,
+          name: d.name,
+          price: d.price,
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+          spice_level: d.spice_level,
+          allergens: Array.isArray(d.allergens) ? d.allergens : [],
+          prep_minutes: d.prep_minutes,
+          rating: d.rating,
+          restaurant_id: rest?.id,
+        })),
       };
+    }
     case "add_to_cart":
     case "view_cart":
       return {

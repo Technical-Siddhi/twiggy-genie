@@ -2,9 +2,14 @@ import "dotenv/config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp, type BuiltApp } from "../src/app.js";
 import { classifyConfirmationReply } from "../src/modules/agent/confirmation.js";
-import { GeminiProvider } from "../src/modules/agent/providers/gemini.js";
+import {
+  GeminiProvider,
+  compactToolResultForHistory,
+  toGeminiContentsForProvider,
+} from "../src/modules/agent/providers/gemini.js";
 import { MockProvider } from "../src/modules/agent/providers/mock.js";
 import { ConversationStore } from "../src/modules/agent/store.js";
+import { OrderStatusSimulator } from "../src/modules/orders/simulator.js";
 import type { AgentSseEvent } from "../src/modules/agent/types.js";
 
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -72,6 +77,158 @@ describe("ConversationStore Turn-Boundary Safety", () => {
     store.appendMessage(conv, { role: "user", content: "track order", timestamp: ts });
     expect(conv.messages[0]?.role).toBe("user");
     expect(conv.messages[0]?.content).toBe("track order");
+  });
+
+  it("compacts historical tool results while preserving IDs, prices, allergens, and latest full result", () => {
+    const bigDishes = Array.from({ length: 18 }, (_, i) => ({
+      id: `D${String(i + 1).padStart(4, "0")}`,
+      name: `Dish ${i + 1}`,
+      price: 100 + i * 10,
+      veg_type: "veg",
+      allergens: ["dairy"],
+      description: "Very long untrusted catalog description ".repeat(10),
+    }));
+    const compacted = compactToolResultForHistory(
+      "get_menu",
+      {
+        restaurant: { id: "R001", name: "Test Rest", description: "Long injected text", is_open: true },
+        dishes: bigDishes,
+      },
+      false,
+    );
+    expect(compacted._compacted).toBe(true);
+    expect(compacted._omitted_count).toBe(8);
+    expect((compacted.dishes as Array<Record<string, unknown>>).length).toBe(10);
+    expect((compacted.dishes as Array<Record<string, unknown>>)[0].id).toBe("D0001");
+    expect((compacted.dishes as Array<Record<string, unknown>>)[0].price).toBe(100);
+    expect((compacted.dishes as Array<Record<string, unknown>>)[0].description).toBeUndefined();
+    expect((compacted.restaurant as Record<string, unknown>).description).toBeUndefined();
+
+    // Verify toGeminiContentsForProvider compacts OLD tool turn but keeps LATEST tool turn intact
+    const ts = new Date().toISOString();
+    const contents = toGeminiContentsForProvider([
+      { role: "user", content: "show menu", timestamp: ts },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "c1", name: "get_menu", args: { restaurant_id: "R001" } }],
+        timestamp: ts,
+      },
+      {
+        role: "tool",
+        content: "",
+        toolResults: [{ id: "c1", name: "get_menu", isError: false, result: { dishes: bigDishes } }],
+        timestamp: ts,
+      },
+      { role: "user", content: "preview", timestamp: ts },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "c2", name: "preview_order", args: {} }],
+        timestamp: ts,
+      },
+      {
+        role: "tool",
+        content: "",
+        toolResults: [
+          {
+            id: "c2",
+            name: "preview_order",
+            isError: false,
+            result: { confirmation_id: "conf-1", total: 250, description: "keep latest" },
+          },
+        ],
+        timestamp: ts,
+      },
+    ]);
+    const olderResp = contents[2].parts?.[0].functionResponse?.response as {
+      result: Record<string, unknown>;
+    };
+    const latestResp = contents[5].parts?.[0].functionResponse?.response as {
+      result: Record<string, unknown>;
+    };
+    expect(olderResp.result._compacted).toBe(true);
+    expect(latestResp.result._compacted).toBeUndefined();
+    expect(latestResp.result.confirmation_id).toBe("conf-1");
+  });
+
+  it("retries transient 503 before emitting chunks, and NEVER retries after a chunk is emitted", async () => {
+    const delays: number[] = [];
+    let attempt = 0;
+    const fakeClientOk = {
+      models: {
+        generateContentStream: async () => {
+          attempt += 1;
+          if (attempt === 1) {
+            const err = new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}') as Error & {
+              status: number;
+            };
+            err.status = 503;
+            throw err;
+          }
+          return (async function* () {
+            yield { candidates: [{ content: { parts: [{ text: "Recovered OK" }] } }] };
+          })();
+        },
+      },
+    };
+    const providerOk = new GeminiProvider({
+      apiKey: "test-valid-key-placeholder-check-bypass",
+      model: "gemini-3.5-flash-lite",
+      maxRetries: 2,
+      baseRetryDelayMs: 50,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      client: fakeClientOk as never,
+    });
+    const deltas: string[] = [];
+    for await (const ch of providerOk.streamTurn({
+      systemPrompt: "test",
+      messages: [{ role: "user", content: "hi", timestamp: new Date().toISOString() }],
+      tools: [],
+    })) {
+      if (ch.type === "text_delta") deltas.push(ch.delta);
+    }
+    expect(attempt).toBe(2);
+    expect(delays.length).toBe(1);
+    expect(deltas.join("")).toBe("Recovered OK");
+
+    // Mid-stream failure AFTER emitting a chunk MUST NOT retry (no duplicate text/tools)
+    let midAttempts = 0;
+    const fakeClientMid = {
+      models: {
+        generateContentStream: async () => {
+          midAttempts += 1;
+          return (async function* () {
+            yield { candidates: [{ content: { parts: [{ text: "partial" }] } }] };
+            const err = new Error("503 UNAVAILABLE") as Error & { status: number };
+            err.status = 503;
+            throw err;
+          })();
+        },
+      },
+    };
+    const providerMid = new GeminiProvider({
+      apiKey: "test-valid-key-placeholder-check-bypass",
+      model: "gemini-3.5-flash-lite",
+      maxRetries: 2,
+      baseRetryDelayMs: 10,
+      sleep: async () => {},
+      client: fakeClientMid as never,
+    });
+    await expect(
+      (async () => {
+        for await (const _ch of providerMid.streamTurn({
+          systemPrompt: "test",
+          messages: [{ role: "user", content: "hi", timestamp: new Date().toISOString() }],
+          tools: [],
+        })) {
+          // consume
+        }
+      })(),
+    ).rejects.toThrow(/LLM provider error/);
+    expect(midAttempts).toBe(1);
   });
 });
 
@@ -496,5 +653,14 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
 
     controller.abort();
     await reader.cancel().catch(() => {});
+
+    // Verify simulator restart recovery: brand-new simulator instance resumes in-flight order from PostgreSQL
+    const restartedSimulator = new OrderStatusSimulator(built.prisma, 60_000);
+    const transitions = await restartedSimulator.tickOnce();
+    const resumed = transitions.find((t) => t.order_id === order.order_id);
+    expect(resumed).toBeTruthy();
+    expect(resumed?.from_status).toBe("ACCEPTED");
+    expect(resumed?.to_status).toBe("PREPARING");
+    restartedSimulator.stop();
   });
 });

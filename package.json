@@ -10,7 +10,9 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "dev:web": "npm --prefix web run dev",
     "start": "tsx src/server.ts",
+    "build": "npm run typecheck && npm --prefix web run build",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
@@ -19,8 +21,11 @@
     "db:seed": "tsx prisma/seed.ts",
     "test:db": "vitest run tests/db-milestone3.test.ts",
     "test:api": "vitest run tests/guardrails.unit.test.ts tests/commerce-api.integration.test.ts",
+    "test:web": "npm --prefix web run test",
+    "test:all": "npm test && npm --prefix web run test",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:web": "npm --prefix web run typecheck"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
