@@ -481,7 +481,8 @@ function summarizeToolPayload(
         total: payload.total,
         city_filter: payload.city_filter,
         returned: list.length,
-        restaurants: list.slice(0, 6).map((r) => ({
+        restaurants: list.slice(0, 8).map((r, idx) => ({
+          rank: idx + 1,
           id: r.id ?? r.restaurant_id,
           name: r.name,
           city: r.city,
@@ -515,6 +516,7 @@ function summarizeToolPayload(
           prep_minutes: d.prep_minutes,
           rating: d.rating,
           restaurant_id: rest?.id,
+          restaurant_name: rest?.name,
         })),
       };
     }

@@ -111,6 +111,8 @@ export class OrderService {
         allergens: item.allergensSnapshot,
         notes: item.notes,
       })),
+      item_count: order.items.reduce((sum, item) => sum + item.quantity, 0),
+      can_cancel: order.status === "PLACED" || order.status === "ACCEPTED",
       subtotal: order.subtotal,
       total: order.total,
       currency: "INR",

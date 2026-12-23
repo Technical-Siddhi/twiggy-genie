@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu, ShoppingBag } from "lucide-react";
 import { useAuth } from "./context/AuthContext";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, mergeOrderMonotonic, normalizePreview } from "./lib/api";
 import type {
   AgentSseEvent,
   CartView,
   ChatDishCard,
   ChatRestaurantCard,
   ConversationSummary,
-  OrderPreview,
   OrderSummary,
+  OrderTrackView,
   UiChatMessage,
 } from "./lib/types";
 import { AuthScreen } from "./components/AuthScreen";
@@ -17,6 +17,7 @@ import { BrandLogo } from "./components/BrandLogo";
 import { CartPanel } from "./components/CartPanel";
 import { ChatComposer } from "./components/ChatComposer";
 import { ChatMessageList } from "./components/ChatMessageList";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OrderHistoryView } from "./components/OrderHistoryView";
 import { ProfileModal } from "./components/ProfileModal";
 import { Sidebar } from "./components/Sidebar";
@@ -38,6 +39,8 @@ export function App() {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+  const msgSeqRef = useRef(0);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = useCallback((kind: "err" | "ok", text: string) => {
@@ -56,11 +59,26 @@ export function App() {
     }
   }, [token]);
 
+  const handleOrderSynced = useCallback((synced: OrderTrackView) => {
+    setOrders((prev) => {
+      const idx = prev.findIndex((o) => o.order_id === synced.order_id);
+      if (idx === -1) return [synced, ...prev];
+      const next = [...prev];
+      next[idx] = mergeOrderMonotonic(prev[idx], synced);
+      return next;
+    });
+  }, []);
+
   const refreshOrders = useCallback(async () => {
     if (!token) return;
     try {
       const res = await api.listOrders(token);
-      setOrders(res.orders);
+      setOrders((prev) => {
+        const prevMap = new Map(prev.map((o) => [o.order_id, o]));
+        return res.orders.map((incoming) =>
+          mergeOrderMonotonic(prevMap.get(incoming.order_id), incoming),
+        );
+      });
     } catch {
       // ignore
     }
@@ -95,18 +113,22 @@ export function App() {
   const handleStopStream = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    inFlightRef.current = false;
     setStreaming(false);
   }, []);
 
   const handleSendMessage = useCallback(
     async (rawText: string) => {
-      if (!token || streaming) return;
+      if (!token || inFlightRef.current || streaming) return;
       const text = rawText.trim();
       if (!text) return;
 
+      inFlightRef.current = true;
       setActiveView("chat");
-      const userMsgId = `u-${Date.now()}`;
-      const assistantMsgId = `a-${Date.now() + 1}`;
+      msgSeqRef.current += 1;
+      const seq = msgSeqRef.current;
+      const userMsgId = `u-${seq}-${Date.now()}`;
+      const assistantMsgId = `a-${seq}-${Date.now()}`;
       const now = new Date().toISOString();
 
       setMessages((prev) => [
@@ -124,6 +146,7 @@ export function App() {
           id: assistantMsgId,
           role: "assistant",
           content: "",
+          userPrompt: text,
           timestamp: now,
           streaming: true,
           toolTraces: [],
@@ -176,9 +199,14 @@ export function App() {
               const nextRestaurants = Array.isArray(summary.restaurants)
                 ? (summary.restaurants as ChatRestaurantCard[])
                 : m.restaurants;
-              const nextDishes = Array.isArray(summary.dishes)
-                ? (summary.dishes as ChatDishCard[])
-                : m.dishes;
+              let nextDishes = m.dishes;
+              if (Array.isArray(summary.dishes)) {
+                const incoming = summary.dishes as ChatDishCard[];
+                const merged = new Map<string, ChatDishCard>();
+                for (const d of m.dishes) merged.set(`${d.restaurant_id ?? ""}:${d.id}`, d);
+                for (const d of incoming) merged.set(`${d.restaurant_id ?? ""}:${d.id}`, d);
+                nextDishes = [...merged.values()];
+              }
               return {
                 ...m,
                 restaurants: nextRestaurants,
@@ -216,7 +244,7 @@ export function App() {
           case "order_preview":
             patchAssistant((m) => ({
               ...m,
-              preview: ev.preview as unknown as OrderPreview,
+              preview: normalizePreview(ev.preview as Record<string, unknown>),
             }));
             break;
 
@@ -297,6 +325,7 @@ export function App() {
         }
       } finally {
         patchAssistant((m) => ({ ...m, streaming: false }));
+        inFlightRef.current = false;
         setStreaming(false);
         abortRef.current = null;
         void refreshConversations();
@@ -522,12 +551,18 @@ export function App() {
         )}
 
         {activeView === "orders" ? (
-          <OrderHistoryView
-            token={token}
-            orders={orders}
-            initialSelectedOrderId={trackOrderId}
-            onRefreshList={refreshOrders}
-          />
+          <ErrorBoundary
+            title="Order tracking paused safely"
+            onReset={() => setActiveView("chat")}
+          >
+            <OrderHistoryView
+              token={token}
+              orders={orders}
+              initialSelectedOrderId={trackOrderId}
+              onRefreshList={refreshOrders}
+              onOrderSynced={handleOrderSynced}
+            />
+          </ErrorBoundary>
         ) : (
           <>
             <div className="flex-1 overflow-y-auto">
@@ -557,19 +592,21 @@ export function App() {
         )}
       </main>
 
-      {/* Desktop Right Live Cart Panel */}
-      <div className="hidden w-[300px] shrink-0 lg:block xl:w-[320px]">
-        <CartPanel
-          cart={cart}
-          userDiet={user.profile?.diet}
-          userAllergens={user.profile?.allergens}
-          busy={cartBusy}
-          onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
-          onRemoveItem={(id) => void handleRemoveItem(id)}
-          onClearCart={() => void handleClearCart()}
-          onPreviewOrder={handlePreviewOrderFromCart}
-        />
-      </div>
+      {/* Desktop Right Live Cart Panel — hidden on tracking view to reclaim full workspace width */}
+      {activeView === "chat" && (
+        <div className="hidden w-[300px] shrink-0 lg:block xl:w-[320px]">
+          <CartPanel
+            cart={cart}
+            userDiet={user.profile?.diet}
+            userAllergens={user.profile?.allergens}
+            busy={cartBusy}
+            onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
+            onRemoveItem={(id) => void handleRemoveItem(id)}
+            onClearCart={() => void handleClearCart()}
+            onPreviewOrder={handlePreviewOrderFromCart}
+          />
+        </div>
+      )}
 
       {/* Mobile Cart Drawer */}
       {mobileCartOpen && (

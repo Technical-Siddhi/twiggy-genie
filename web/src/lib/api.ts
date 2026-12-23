@@ -6,10 +6,182 @@ import type {
   DietType,
   OrderEventEntry,
   OrderPreview,
+  OrderStatus,
   OrderSummary,
   OrderTrackView,
   UserProfile,
 } from "./types";
+
+/**
+ * Normalizes backend order responses (`formatOrder`) into a guaranteed safe UI shape.
+ * Matches backend field names (`events`, `placed_at`, `items`) while staying tolerant
+ * of optional derived fields (`can_cancel`, `item_count`) or legacy `timeline`/`created_at`.
+ */
+export function normalizeOrder(raw: Record<string, unknown>): OrderTrackView {
+  const status = String(raw.status ?? "PLACED") as OrderStatus;
+  const rawItems = Array.isArray(raw.items) ? (raw.items as Array<Record<string, unknown>>) : [];
+  const items = rawItems.map((it) => ({
+    dish_id: typeof it.dish_id === "string" ? it.dish_id : null,
+    name: String(it.name ?? it.dish_name ?? "Item"),
+    quantity: Number(it.quantity ?? 0),
+    unit_price: Number(it.unit_price ?? 0),
+    line_total: Number(it.line_total ?? 0),
+  }));
+
+  const rawEvents = Array.isArray(raw.events)
+    ? (raw.events as Array<Record<string, unknown>>)
+    : Array.isArray(raw.timeline)
+      ? (raw.timeline as Array<Record<string, unknown>>)
+      : [];
+
+  const events: OrderEventEntry[] = rawEvents.map((ev) => ({
+    id: typeof ev.id === "string" ? ev.id : undefined,
+    from_status: (ev.from_status as OrderStatus | null) ?? null,
+    to_status: String(ev.to_status ?? status) as OrderStatus,
+    source: String(ev.source ?? "SYSTEM"),
+    reason: typeof ev.reason === "string" ? ev.reason : null,
+    created_at: String(ev.created_at ?? raw.updated_at ?? raw.placed_at ?? new Date().toISOString()),
+  }));
+
+  const rest = (raw.restaurant ?? {}) as Record<string, unknown>;
+  const computedItemCount = items.reduce((sum, i) => sum + (Number.isFinite(i.quantity) ? i.quantity : 0), 0);
+
+  return {
+    order_id: String(raw.order_id ?? raw.id ?? ""),
+    order_number: String(raw.order_number ?? ""),
+    status,
+    can_cancel:
+      (status === "PLACED" || status === "ACCEPTED") && raw.can_cancel !== false,
+    restaurant: {
+      id: String(rest.id ?? ""),
+      name: String(rest.name ?? "Restaurant"),
+      city: typeof rest.city === "string" ? rest.city : undefined,
+      cuisine: typeof rest.cuisine === "string" ? rest.cuisine : undefined,
+    },
+    delivery_address: String(raw.delivery_address ?? ""),
+    item_count:
+      typeof raw.item_count === "number" && Number.isFinite(raw.item_count)
+        ? raw.item_count
+        : computedItemCount,
+    subtotal: Number(raw.subtotal ?? 0),
+    total: Number(raw.total ?? 0),
+    currency: String(raw.currency ?? "INR"),
+    eta_minutes:
+      typeof raw.eta_minutes === "number" && Number.isFinite(raw.eta_minutes)
+        ? raw.eta_minutes
+        : null,
+    items,
+    events,
+    placed_at: String(raw.placed_at ?? raw.created_at ?? new Date().toISOString()),
+    updated_at: String(raw.updated_at ?? raw.placed_at ?? raw.created_at ?? new Date().toISOString()),
+  };
+}
+
+const ORDER_STATUS_RANK: Record<OrderStatus, number> = {
+  PLACED: 0,
+  ACCEPTED: 1,
+  PREPARING: 2,
+  OUT_FOR_DELIVERY: 3,
+  DELIVERED: 4,
+  CANCELLED: 5,
+};
+
+/**
+ * Prevents stale HTTP/SSE responses from regressing an order's lifecycle status.
+ * Once an order reaches a later state (or terminal DELIVERED/CANCELLED), older payloads cannot revert it.
+ */
+export function mergeOrderMonotonic(
+  existing: OrderTrackView | undefined,
+  incoming: OrderTrackView,
+): OrderTrackView {
+  if (!existing) return incoming;
+  const existingRank = ORDER_STATUS_RANK[existing.status] ?? -1;
+  const incomingRank = ORDER_STATUS_RANK[incoming.status] ?? -1;
+
+  // Never regress a terminal or more-advanced status with a stale snapshot.
+  const keepExistingStatus =
+    existing.status === "DELIVERED" ||
+    existing.status === "CANCELLED" ||
+    existingRank > incomingRank;
+
+  const status = keepExistingStatus ? existing.status : incoming.status;
+
+  // Merge unique status events sorted chronologically
+  const seen = new Set<string>();
+  const mergedEvents: OrderEventEntry[] = [];
+  for (const ev of [...(existing.events ?? []), ...(incoming.events ?? [])]) {
+    const key = ev.id ?? `${ev.to_status}:${ev.created_at}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    mergedEvents.push(ev);
+  }
+  mergedEvents.sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  return {
+    ...existing,
+    ...incoming,
+    status,
+    can_cancel: status === "PLACED" || status === "ACCEPTED",
+    items: incoming.items.length > 0 ? incoming.items : existing.items,
+    item_count: incoming.item_count || existing.item_count,
+    events: mergedEvents,
+    updated_at:
+      existing.updated_at.localeCompare(incoming.updated_at) > 0
+        ? existing.updated_at
+        : incoming.updated_at,
+  };
+}
+
+/**
+ * Normalizes backend previewOrder() responses so items[].dish_name renders reliably as item.name.
+ */
+export function normalizePreview(raw: Record<string, unknown>): OrderPreview {
+  const rest = (raw.restaurant ?? {}) as Record<string, unknown>;
+  const rawItems = Array.isArray(raw.items) ? (raw.items as Array<Record<string, unknown>>) : [];
+  const items = rawItems.map((it) => {
+    const label = String(it.name ?? it.dish_name ?? "Item");
+    return {
+      dish_id: String(it.dish_id ?? ""),
+      name: label,
+      dish_name: typeof it.dish_name === "string" ? it.dish_name : label,
+      quantity: Number(it.quantity ?? 0),
+      unit_price: Number(it.unit_price ?? 0),
+      line_total: Number(it.line_total ?? 0),
+      veg_type: typeof it.veg_type === "string" ? it.veg_type : undefined,
+      allergens: Array.isArray(it.allergens) ? (it.allergens as string[]) : undefined,
+    };
+  });
+
+  return {
+    confirmation_id: String(raw.confirmation_id ?? ""),
+    cart_id: typeof raw.cart_id === "string" ? raw.cart_id : undefined,
+    restaurant: {
+      id: String(rest.id ?? ""),
+      name: String(rest.name ?? "Restaurant"),
+      city: String(rest.city ?? ""),
+      cuisine: typeof rest.cuisine === "string" ? rest.cuisine : undefined,
+    },
+    items,
+    subtotal: Number(raw.subtotal ?? 0),
+    total: Number(raw.total ?? 0),
+    currency: String(raw.currency ?? "INR"),
+    eta_minutes:
+      typeof raw.eta_minutes === "number" && Number.isFinite(raw.eta_minutes)
+        ? raw.eta_minutes
+        : null,
+    delivery_address: String(raw.delivery_address ?? ""),
+    expires_at: String(raw.expires_at ?? new Date().toISOString()),
+    requires_high_value_reconfirmation: Boolean(raw.requires_high_value_reconfirmation),
+    reconfirmation_threshold:
+      typeof raw.high_value_threshold === "number"
+        ? raw.high_value_threshold
+        : typeof raw.reconfirmation_threshold === "number"
+          ? raw.reconfirmation_threshold
+          : 2000,
+    reconfirmed_at: typeof raw.reconfirmed_at === "string" ? raw.reconfirmed_at : null,
+    next_step: typeof raw.next_step === "string" ? raw.next_step : undefined,
+  };
+}
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
@@ -145,11 +317,12 @@ export const api = {
   },
 
   // Orders & Confirmation
-  previewOrder(token: string, delivery_address?: string) {
-    return apiFetch<OrderPreview>("/api/orders/preview", token, {
+  async previewOrder(token: string, delivery_address?: string) {
+    const raw = await apiFetch<Record<string, unknown>>("/api/orders/preview", token, {
       method: "POST",
       body: JSON.stringify(delivery_address ? { delivery_address } : {}),
     });
+    return normalizePreview(raw);
   },
 
   reconfirmOrder(token: string, confirmationId: string) {
@@ -163,26 +336,34 @@ export const api = {
     });
   },
 
-  placeOrder(token: string, payload: { confirmation_id: string; idempotency_key: string }) {
-    return apiFetch<OrderTrackView>("/api/orders", token, {
+  async placeOrder(token: string, payload: { confirmation_id: string; idempotency_key: string }) {
+    const raw = await apiFetch<Record<string, unknown>>("/api/orders", token, {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    return normalizeOrder(raw);
   },
 
-  listOrders(token: string) {
-    return apiFetch<{ total: number; orders: OrderSummary[] }>("/api/orders", token);
+  async listOrders(token: string): Promise<{ total: number; orders: OrderSummary[] }> {
+    const raw = await apiFetch<{ total?: number; orders?: Array<Record<string, unknown>> }>(
+      "/api/orders",
+      token,
+    );
+    const list = Array.isArray(raw?.orders) ? raw.orders.map(normalizeOrder) : [];
+    return { total: raw?.total ?? list.length, orders: list };
   },
 
-  trackOrder(token: string, orderId: string) {
-    return apiFetch<OrderTrackView>(`/api/orders/${orderId}/track`, token);
+  async trackOrder(token: string, orderId: string) {
+    const raw = await apiFetch<Record<string, unknown>>(`/api/orders/${orderId}/track`, token);
+    return normalizeOrder(raw);
   },
 
-  cancelOrder(token: string, orderId: string, reason?: string) {
-    return apiFetch<OrderTrackView>(`/api/orders/${orderId}/cancel`, token, {
+  async cancelOrder(token: string, orderId: string, reason?: string) {
+    const raw = await apiFetch<Record<string, unknown>>(`/api/orders/${orderId}/cancel`, token, {
       method: "POST",
       body: JSON.stringify(reason ? { reason } : {}),
     });
+    return normalizeOrder(raw);
   },
 
   // Conversations
@@ -313,9 +494,9 @@ export const api = {
           const parsed = parseSseBlock(part);
           if (!parsed || !parsed.data || typeof parsed.data !== "object") continue;
           const d = parsed.data as Record<string, unknown>;
-          if (parsed.event === "snapshot" && d.order) {
-            handlers.onSnapshot(d.order as OrderTrackView);
-          } else if (parsed.event === "status_update" && d.event) {
+          if (parsed.event === "snapshot" && d.order && typeof d.order === "object") {
+            handlers.onSnapshot(normalizeOrder(d.order as Record<string, unknown>));
+          } else if (parsed.event === "status_update" && d.event && typeof d.event === "object") {
             handlers.onStatusUpdate(d.event as OrderEventEntry & { order_id: string });
           }
         }

@@ -147,7 +147,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
           <div>
             <div className="mb-1.5 block text-xs font-semibold text-[#44403C]">
-              Blocked allergens (server-enforced)
+              Avoid dishes with listed allergens
             </div>
             <div className="flex flex-wrap gap-1.5">
               {COMMON_ALLERGENS.map((a) => {
@@ -169,6 +169,9 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
                 );
               })}
             </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-[#78716C]">
+              Filtered using catalog allergen tags only — for severe allergies, please confirm directly with the restaurant.
+            </p>
           </div>
 
           <div className="flex items-start gap-2 rounded-xl border border-[#E7E0D6] bg-[#FAF7F2] p-3 text-[11px] text-[#57534E]">

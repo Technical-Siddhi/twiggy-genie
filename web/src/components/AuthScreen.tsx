@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, Check, Lock, ShieldCheck, Sparkles, Utensils } from "lucide-react";
+import { ArrowRight, Check, Eye, EyeOff, Lock, ShieldCheck, Sparkles, Utensils } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../lib/api";
 import {
@@ -21,6 +21,7 @@ export function AuthScreen() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [city, setCity] = useState<string>("Bengaluru");
   const [address, setAddress] = useState("");
@@ -147,9 +148,9 @@ export function AuthScreen() {
       </div>
 
       {/* Right auth + onboarding form */}
-      <div className="flex min-h-screen items-center justify-center p-6 sm:p-10 lg:col-span-7">
+      <div className="flex min-h-screen items-start sm:items-center justify-center p-4 py-8 sm:p-10 lg:col-span-7 overflow-y-auto">
         <div className="w-full max-w-lg animate-fade-in">
-          <div className="mb-8 flex justify-between items-center lg:hidden">
+          <div className="mb-6 flex justify-between items-center lg:hidden">
             <BrandLogo />
           </div>
 
@@ -196,7 +197,7 @@ export function AuthScreen() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-[#E7E0D6] bg-white p-6 shadow-sm">
+          <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-[#E7E0D6] bg-white p-4 sm:p-6 shadow-sm">
             {mode === "register" && (
               <div>
                 <label htmlFor="full-name" className="block text-xs font-semibold text-[#44403C] mb-1">
@@ -234,17 +235,27 @@ export function AuthScreen() {
                 <label htmlFor="password" className="block text-xs font-semibold text-[#44403C] mb-1">
                   Password
                 </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={mode === "register" ? 8 : 1}
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === "register" ? "Min 8 characters" : "••••••••"}
-                  className="w-full rounded-xl border border-[#E7E0D6] bg-[#FAF7F2] px-3.5 py-2.5 text-sm text-[#1C1917] outline-none transition focus:border-[#E85D04] focus:bg-white focus:ring-2 focus:ring-[#E85D04]/15"
-                />
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={mode === "register" ? 8 : 1}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === "register" ? "Min 8 characters" : "••••••••"}
+                    className="w-full rounded-xl border border-[#E7E0D6] bg-[#FAF7F2] px-3.5 py-2.5 pr-10 text-sm text-[#1C1917] outline-none transition focus:border-[#E85D04] focus:bg-white focus:ring-2 focus:ring-[#E85D04]/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#78716C] hover:bg-[#E7E0D6]/60 hover:text-[#1C1917]"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -324,9 +335,9 @@ export function AuthScreen() {
 
                 <div>
                   <div className="block text-xs font-semibold text-[#44403C] mb-1.5">
-                    Allergens to strictly block
+                    Avoid dishes with listed allergens
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {COMMON_ALLERGENS.map((a) => {
                       const active = allergens.includes(a);
                       return (
@@ -334,7 +345,7 @@ export function AuthScreen() {
                           key={a}
                           type="button"
                           onClick={() => toggleAllergen(a)}
-                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                          className={`inline-flex min-h-[36px] items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                             active
                               ? "bg-[#B91C1C] text-white"
                               : "bg-[#F3EDE4] text-[#44403C] hover:bg-[#E7E0D6]"
@@ -346,6 +357,9 @@ export function AuthScreen() {
                       );
                     })}
                   </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-[#78716C]">
+                    Filtered using catalog allergen labels only — for severe allergies, please confirm directly with the restaurant.
+                  </p>
                 </div>
               </>
             )}

@@ -35,6 +35,7 @@ export const SUPPORTED_CITIES = [
 
 export const COMMON_ALLERGENS = [
   "dairy",
+  "egg",
   "gluten",
   "peanut",
   "shellfish",
@@ -108,6 +109,7 @@ export interface OrderPreview {
   items: Array<{
     dish_id: string;
     name: string;
+    dish_name?: string;
     quantity: number;
     unit_price: number;
     line_total: number;
@@ -139,6 +141,7 @@ export interface OrderSummary {
   order_id: string;
   order_number: string;
   status: OrderStatus;
+  can_cancel: boolean;
   restaurant: { id: string; name: string; city?: string; cuisine?: string };
   item_count: number;
   subtotal: number;
@@ -146,15 +149,16 @@ export interface OrderSummary {
   currency: string;
   eta_minutes: number | null;
   delivery_address: string;
-  created_at: string;
+  placed_at: string;
   updated_at: string;
-  items?: Array<{
-    dish_id: string;
+  items: Array<{
+    dish_id: string | null;
     name: string;
     quantity: number;
     unit_price: number;
     line_total: number;
   }>;
+  events: OrderEventEntry[];
 }
 
 export interface OrderTrackView {
@@ -164,19 +168,20 @@ export interface OrderTrackView {
   can_cancel: boolean;
   restaurant: { id: string; name: string; city?: string; cuisine?: string };
   delivery_address: string;
+  item_count: number;
   subtotal: number;
   total: number;
   currency: string;
   eta_minutes: number | null;
   items: Array<{
-    dish_id: string;
+    dish_id: string | null;
     name: string;
     quantity: number;
     unit_price: number;
     line_total: number;
   }>;
-  timeline: OrderEventEntry[];
-  created_at: string;
+  events: OrderEventEntry[];
+  placed_at: string;
   updated_at: string;
 }
 
@@ -274,6 +279,7 @@ export interface ToolTraceItem {
 }
 
 export interface ChatRestaurantCard {
+  rank?: number;
   id: string;
   name: string;
   city?: string;
@@ -297,12 +303,14 @@ export interface ChatDishCard {
   prep_minutes?: number;
   rating?: number;
   restaurant_id?: string;
+  restaurant_name?: string;
 }
 
 export interface UiChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  userPrompt?: string;
   timestamp: string;
   streaming?: boolean;
   provider?: string;
