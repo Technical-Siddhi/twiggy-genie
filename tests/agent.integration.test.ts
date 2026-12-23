@@ -899,6 +899,94 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
     const persisted = await freshStore.getOrCreate(userId, t1.conversationId);
     expect(persisted.groupConstraints?.maxBudget).toBe(1200);
     expect(persisted.groupConstraints?.excludedAllergens).toContain("peanut");
+
+    // Verify DIRECT REST calls CANNOT bypass active group restrictions!
+    const restPeanut = await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { dish_id: peanutDish, quantity: 1 },
+    });
+    expect(restPeanut.statusCode).toBe(403);
+    expect(restPeanut.json().error.code).toBe("GROUP_ALLERGEN_VIOLATION");
+
+    const restNonVeg = await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { dish_id: nonVegDish, quantity: 1 },
+    });
+    expect(restNonVeg.statusCode).toBe(403);
+    expect(restNonVeg.json().error.code).toBe("GROUP_DIET_VIOLATION");
+
+    const restOverBudget = await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { dish_id: highValueDish, quantity: 10 },
+    });
+    expect(restOverBudget.statusCode).toBe(409);
+    expect(restOverBudget.json().error.code).toBe("GROUP_BUDGET_EXCEEDED");
+
+    // Quantity update pushing cart above group budget must also be rejected via REST
+    const currentCart = (
+      await built.app.inject({
+        method: "GET",
+        url: "/api/cart",
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json();
+    if (currentCart.items?.length > 0) {
+      const patchRes = await built.app.inject({
+        method: "PATCH",
+        url: `/api/cart/items/${currentCart.items[0].item_id}`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { quantity: 15 },
+      });
+      expect(patchRes.statusCode).toBe(409);
+      expect(patchRes.json().error.code).toBe("GROUP_BUDGET_EXCEEDED");
+    }
+
+    // Explicit DELETE /api/group-mode resets group restrictions (inspect before & after)
+    const beforeReset = (
+      await built.app.inject({
+        method: "GET",
+        url: "/api/group-mode",
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(beforeReset.active).toBe(true);
+
+    const resetRes = await built.app.inject({
+      method: "DELETE",
+      url: "/api/group-mode",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(resetRes.statusCode).toBe(200);
+
+    const afterReset = (
+      await built.app.inject({
+        method: "GET",
+        url: "/api/group-mode",
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(afterReset.active).toBe(false);
+
+    // After explicit reset, nonveg account CAN add nonveg dish again (no stale group rule blocking)
+    await built.app.inject({
+      method: "DELETE",
+      url: "/api/cart",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const afterAddNonVeg = await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { dish_id: nonVegDish, quantity: 1 },
+    });
+    expect(afterAddNonVeg.statusCode).toBe(201);
+
     await freshStore.deleteOwned(userId, t1.conversationId);
   });
 

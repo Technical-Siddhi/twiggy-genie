@@ -8,6 +8,10 @@ import type { OrderStatusSimulator, OrderTransitionPayload } from "../orders/sim
 import type { GenieAgent } from "./agent.js";
 import { buildContextualRecommendations } from "./context.js";
 import {
+  clearActiveGroupConstraints,
+  getActiveGroupConstraints,
+} from "./group-guardrails.js";
+import {
   ChatRequestSchema,
   ConversationIdParamsSchema,
   OrderStreamParamsSchema,
@@ -167,6 +171,38 @@ export function registerAgentRoutes(
       return { deleted: true, id: request.params.id };
     },
   );
+
+  // POST /api/conversations/:id/group/reset — Explicitly end group mode for one owned conversation
+  // Never relaxes account-level diet or allergen restrictions.
+  typed.post(
+    "/api/conversations/:id/group/reset",
+    {
+      preHandler: [options.requireAuth],
+      schema: { params: ConversationIdParamsSchema },
+    },
+    async (request) => {
+      const conv = await options.store.getOwned(request.authUser!.id, request.params.id);
+      if (!conv) {
+        throw new AppError(404, "NOT_FOUND", "Conversation not found.");
+      }
+      await clearActiveGroupConstraints(options.prisma, request.authUser!.id, conv.id);
+      return { reset: true, conversation_id: conv.id };
+    },
+  );
+
+  // GET /api/group-mode — Inspect active group ordering constraints (if any)
+  typed.get("/api/group-mode", { preHandler: [options.requireAuth] }, async (request) => {
+    const active = await getActiveGroupConstraints(options.prisma, request.authUser!.id);
+    return active
+      ? { active: true, conversation_id: active.conversationId, constraints: active.constraints }
+      : { active: false, conversation_id: null, constraints: null };
+  });
+
+  // DELETE /api/group-mode — Explicitly clear active group ordering constraints across user chats
+  typed.delete("/api/group-mode", { preHandler: [options.requireAuth] }, async (request) => {
+    const cleared = await clearActiveGroupConstraints(options.prisma, request.authUser!.id);
+    return { reset: true, cleared_conversations: cleared };
+  });
 
   // GET /api/orders/:id/events — Authenticated SSE live order tracking stream
   typed.get(

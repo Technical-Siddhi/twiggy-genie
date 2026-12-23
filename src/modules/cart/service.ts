@@ -2,6 +2,7 @@ import type { PrismaClient } from "../../generated/prisma/client.js";
 import { AppError } from "../../lib/errors.js";
 import { calculateDeliveryEta, CITY_CENTRE_FALLBACKS, resolveUserCoordinates } from "../../lib/eta.js";
 import { assertAllergenSafe, assertDietAllowed, sanitizeUntrustedText } from "../../lib/guardrails.js";
+import { assertActiveGroupAllowsCartMutation } from "../agent/group-guardrails.js";
 import type { AddToCartInput, UpdateCartItemInput } from "./schemas.js";
 
 export class CartService {
@@ -152,6 +153,11 @@ export class CartService {
 
     assertDietAllowed(profile.diet, dish);
     assertAllergenSafe(profile.allergens, dish);
+    await assertActiveGroupAllowsCartMutation(this.prisma, userId, {
+      dish_id: dish.id,
+      quantity: input.quantity,
+      mode: "add",
+    });
 
     const cart = await this.getOrCreateCart(userId);
 
@@ -234,6 +240,11 @@ export class CartService {
     }
     assertDietAllowed(profile.diet, item.dish);
     assertAllergenSafe(profile.allergens, item.dish);
+    await assertActiveGroupAllowsCartMutation(this.prisma, userId, {
+      dish_id: item.dish.id,
+      quantity: input.quantity,
+      mode: "set",
+    });
 
     await this.prisma.cartItem.update({
       where: { id: item.id },

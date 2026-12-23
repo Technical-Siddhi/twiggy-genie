@@ -1,5 +1,8 @@
-import type { PrismaClient } from "../../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
+import { AppError } from "../../lib/errors.js";
 import { normalizeAllergen } from "../../lib/guardrails.js";
+
+type DbClient = PrismaClient | Prisma.TransactionClient;
 
 export interface GroupDietMix {
   veg: number;
@@ -359,4 +362,98 @@ export function formatGroupConstraintsSummary(c: GroupConstraints): string {
     parts.push(`exclude_allergens=[${c.excludedAllergens.join(",")}]`);
   }
   return parts.join(", ");
+}
+
+/**
+ * Loads the authenticated user's most recently updated active group constraints from PostgreSQL.
+ * Used across REST, MCP, and Agent so direct cart/order calls cannot bypass active group rules.
+ */
+export async function getActiveGroupConstraints(
+  db: DbClient,
+  userId: string,
+): Promise<{ conversationId: string; constraints: GroupConstraints } | null> {
+  const row = await db.conversation.findFirst({
+    where: {
+      userId,
+      NOT: { groupConstraintsJson: { equals: Prisma.DbNull } },
+    },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true, groupConstraintsJson: true },
+  });
+  if (!row || !row.groupConstraintsJson || typeof row.groupConstraintsJson !== "object") {
+    return null;
+  }
+  const gc = row.groupConstraintsJson as unknown as GroupConstraints;
+  if (!gc.active) return null;
+  return { conversationId: row.id, constraints: gc };
+}
+
+/**
+ * Explicitly resets active group constraints for a user (or a single owned conversation)
+ * WITHOUT ever relaxing account-level dietary or allergen restrictions.
+ */
+export async function clearActiveGroupConstraints(
+  db: DbClient,
+  userId: string,
+  conversationId?: string,
+): Promise<number> {
+  const res = await db.conversation.updateMany({
+    where: {
+      userId,
+      ...(conversationId ? { id: conversationId } : {}),
+      NOT: { groupConstraintsJson: { equals: Prisma.DbNull } },
+    },
+    data: { groupConstraintsJson: Prisma.DbNull },
+  });
+  return res.count;
+}
+
+/**
+ * Shared guard called by CartService (REST + MCP + Frontend) on add/update cart items.
+ * Throws structured AppError(403/409) when active group rules would be violated.
+ */
+export async function assertActiveGroupAllowsCartMutation(
+  db: DbClient,
+  userId: string,
+  args: { dish_id: string; quantity: number; mode?: "add" | "set"; remove_dish_id?: string },
+): Promise<void> {
+  const active = await getActiveGroupConstraints(db, userId);
+  if (!active) return;
+  const violation = await validateGroupAddToCart(
+    db as PrismaClient,
+    userId,
+    active.constraints,
+    args,
+  );
+  if (violation) {
+    const status = violation.code === "GROUP_BUDGET_EXCEEDED" ? 409 : 403;
+    throw new AppError(status, violation.code, violation.message, {
+      conversation_id: active.conversationId,
+    });
+  }
+}
+
+/**
+ * Shared guard called by OrderService (REST + MCP + Agent) inside preview_order & place_order.
+ */
+export async function assertActiveGroupAllowsOrder(
+  db: DbClient,
+  userId: string,
+): Promise<void> {
+  const active = await getActiveGroupConstraints(db, userId);
+  if (!active) return;
+  const violation = await validateGroupCartForOrder(
+    db as PrismaClient,
+    userId,
+    active.constraints,
+  );
+  if (violation) {
+    const status =
+      violation.code === "GROUP_BUDGET_EXCEEDED" || violation.code === "GROUP_JAIN_OPTION_REQUIRED"
+        ? 409
+        : 403;
+    throw new AppError(status, violation.code, violation.message, {
+      conversation_id: active.conversationId,
+    });
+  }
 }

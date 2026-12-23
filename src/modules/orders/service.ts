@@ -11,6 +11,7 @@ import {
   computeCartSnapshotHash,
   type CartSnapshotItem,
 } from "../../lib/guardrails.js";
+import { assertActiveGroupAllowsOrder } from "../agent/group-guardrails.js";
 import type { CancelOrderInput, PlaceOrderInput, PreviewOrderInput } from "./schemas.js";
 import type { OrderStatusSimulator } from "./simulator.js";
 
@@ -174,6 +175,8 @@ export class OrderService {
       assertDietAllowed(profile.diet, item.dish);
       assertAllergenSafe(profile.allergens, item.dish);
     }
+    // Re-validate active server-side group constraints (REST + MCP + UI)
+    await assertActiveGroupAllowsOrder(this.prisma, userId);
 
     const { snapshotItems, subtotal, maxPrepMinutes } = this.buildSnapshot(cart.items);
     const total = subtotal; // No invented tax or delivery fee
@@ -437,6 +440,8 @@ export class OrderService {
         assertDietAllowed(profile.diet, item.dish);
         assertAllergenSafe(profile.allergens, item.dish);
       }
+      // Re-validate active group constraints inside the transaction
+      await assertActiveGroupAllowsOrder(tx, userId);
 
       const { snapshotItems, subtotal, maxPrepMinutes } = this.buildSnapshot(cart.items);
       const total = subtotal;
