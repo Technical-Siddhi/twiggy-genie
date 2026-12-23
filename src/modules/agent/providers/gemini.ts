@@ -31,7 +31,10 @@ function sanitizeSchemaForGemini(schema: unknown): Record<string, unknown> {
 
   for (const [key, val] of Object.entries(src)) {
     if (!allowedKeys.has(key)) continue;
-    if (key === "properties" && val && typeof val === "object" && !Array.isArray(val)) {
+    if (key === "description" && typeof val === "string") {
+      // Trim verbose JSON-schema prose sent on every Gemini call without losing meaning.
+      out.description = val.length > 90 ? `${val.slice(0, 87)}...` : val;
+    } else if (key === "properties" && val && typeof val === "object" && !Array.isArray(val)) {
       const cleanProps: Record<string, unknown> = {};
       for (const [pk, pv] of Object.entries(val as Record<string, unknown>)) {
         cleanProps[pk] = sanitizeSchemaForGemini(pv);
@@ -53,7 +56,7 @@ function sanitizeSchemaForGemini(schema: unknown): Record<string, unknown> {
 function toFunctionDeclarations(tools: ToolDefinition[]): FunctionDeclaration[] {
   return tools.map((t) => ({
     name: t.name,
-    description: t.description,
+    description: t.description.length > 140 ? `${t.description.slice(0, 137)}...` : t.description,
     parametersJsonSchema: sanitizeSchemaForGemini(t.inputSchema),
   }));
 }
@@ -207,6 +210,63 @@ export function compactToolResultForHistory(
   return result;
 }
 
+function compactCurrentTurnToolResult(
+  toolName: string,
+  result: Record<string, unknown>,
+  isError: boolean,
+): Record<string, unknown> {
+  if (isError) return result;
+  if (toolName === "search_restaurants" && Array.isArray(result.restaurants)) {
+    const list = result.restaurants as Record<string, unknown>[];
+    return {
+      total: result.total ?? list.length,
+      restaurants: list.slice(0, 8).map((r) =>
+        pickFields(r, [
+          "id",
+          "name",
+          "cuisine",
+          "rating",
+          "is_open",
+          "eta_minutes",
+          "min_price",
+          "avg_price",
+        ]),
+      ),
+    };
+  }
+  if (toolName === "get_menu" && Array.isArray(result.dishes)) {
+    const list = result.dishes as Record<string, unknown>[];
+    const rest =
+      result.restaurant && typeof result.restaurant === "object"
+        ? pickFields(result.restaurant as Record<string, unknown>, [
+            "id",
+            "name",
+            "cuisine",
+            "is_open",
+            "rating",
+            "eta_minutes",
+          ])
+        : undefined;
+    return {
+      ...(rest ? { restaurant: rest } : {}),
+      total: result.total_dishes ?? list.length,
+      dishes: list.slice(0, 16).map((d) =>
+        pickFields(d, [
+          "id",
+          "name",
+          "price",
+          "veg_type",
+          "jain_friendly",
+          "spice_level",
+          "allergens",
+        ]),
+      ),
+      ...(list.length > 16 ? { _omitted_count: list.length - 16 } : {}),
+    };
+  }
+  return result;
+}
+
 export function toGeminiContentsForProvider(messages: AgentMessage[]): Content[] {
   // Identify the latest tool message index so only OLDER tool results get compacted.
   let lastToolIdx = -1;
@@ -263,7 +323,7 @@ export function toGeminiContentsForProvider(messages: AgentMessage[]): Content[]
             is_error: tr.isError,
             result: shouldCompact
               ? compactToolResultForHistory(tr.name, tr.result, tr.isError)
-              : tr.result,
+              : compactCurrentTurnToolResult(tr.name, tr.result, tr.isError),
           },
         },
       }));
@@ -438,8 +498,17 @@ export class GeminiProvider implements LLMProvider {
           continue;
         }
 
-        const msg = err instanceof Error ? err.message : "Gemini API call failed.";
-        throw new AppError(502, "INTERNAL_ERROR", `LLM provider error: ${msg}`);
+        const rawMsg = err instanceof Error ? err.message : "Gemini API call failed.";
+        const isQuota =
+          /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(rawMsg) ||
+          (err as { status?: number })?.status === 429;
+        throw new AppError(
+          isQuota ? 429 : 502,
+          isQuota ? "RATE_LIMITED" : "INTERNAL_ERROR",
+          isQuota
+            ? "AI rate limit or quota reached. Please wait a moment and try again."
+            : `LLM provider error: ${rawMsg}`,
+        );
       }
     }
   }

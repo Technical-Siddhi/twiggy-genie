@@ -7,6 +7,7 @@ import type {
   CartView,
   ChatDishCard,
   ChatRestaurantCard,
+  ContextualRecommendations,
   ConversationSummary,
   OrderSummary,
   OrderTrackView,
@@ -30,6 +31,7 @@ export function App() {
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
   const [cart, setCart] = useState<CartView | null>(null);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
+  const [contextualRecs, setContextualRecs] = useState<ContextualRecommendations | null>(null);
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
@@ -94,6 +96,15 @@ export function App() {
     }
   }, [token]);
 
+  const refreshContextualRecs = useCallback(async () => {
+    if (!token) return;
+    try {
+      setContextualRecs(await api.getContextualRecommendations(token));
+    } catch {
+      setContextualRecs(null);
+    }
+  }, [token]);
+
   useEffect(() => {
     if (!token) {
       setMessages([]);
@@ -101,10 +112,22 @@ export function App() {
       setConversations([]);
       setCart(null);
       setOrders([]);
+      setContextualRecs(null);
       return;
     }
-    void Promise.all([refreshCart(), refreshOrders(), refreshConversations()]);
-  }, [token, refreshCart, refreshOrders, refreshConversations]);
+    void Promise.all([
+      refreshCart(),
+      refreshOrders(),
+      refreshConversations(),
+      refreshContextualRecs(),
+    ]);
+  }, [token, refreshCart, refreshOrders, refreshConversations, refreshContextualRecs]);
+
+  useEffect(() => {
+    if (token && user?.profile) {
+      void refreshContextualRecs();
+    }
+  }, [token, user?.profile?.city, user?.profile?.diet, user?.profile?.default_budget, refreshContextualRecs]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -572,6 +595,7 @@ export function App() {
                 userCity={user.profile?.city ?? "Bengaluru"}
                 userDiet={user.profile?.diet ?? "nonveg"}
                 streaming={streaming}
+                contextualRecs={contextualRecs}
                 onQuickPrompt={(p) => void handleSendMessage(p)}
                 onAddDish={(dishId) => void handleAddDishDirect(dishId)}
                 onInspectRestaurant={(r) =>

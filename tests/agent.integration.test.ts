@@ -8,7 +8,17 @@ import {
   toGeminiContentsForProvider,
 } from "../src/modules/agent/providers/gemini.js";
 import { MockProvider } from "../src/modules/agent/providers/mock.js";
-import { ConversationStore } from "../src/modules/agent/store.js";
+import {
+  buildContextualRecommendations,
+  clearWeatherCacheForTests,
+  getCityWeather,
+  getTimeContext,
+} from "../src/modules/agent/context.js";
+import {
+  isGroupResetRequest,
+  parseGroupConstraints,
+} from "../src/modules/agent/group-guardrails.js";
+import { ConversationStore, trimMessagesToWindow } from "../src/modules/agent/store.js";
 import { OrderStatusSimulator } from "../src/modules/orders/simulator.js";
 import type { AgentSseEvent } from "../src/modules/agent/types.js";
 
@@ -57,26 +67,66 @@ describe("Agent Confirmation Classifier Unit Tests (English / Hindi / Hinglish)"
 
 describe("ConversationStore Turn-Boundary Safety", () => {
   it("trims history on a user-turn boundary so tool results are never orphaned", () => {
-    const store = new ConversationStore(4);
-    const conv = store.getOrCreate("u1", "c1");
     const ts = new Date().toISOString();
-    store.appendMessage(conv, { role: "user", content: "find food", timestamp: ts });
-    store.appendMessage(conv, {
-      role: "assistant",
-      content: "",
-      toolCalls: [{ id: "1", name: "search_restaurants", args: {} }],
-      timestamp: ts,
-    });
-    store.appendMessage(conv, {
-      role: "tool",
-      content: "",
-      toolResults: [{ id: "1", name: "search_restaurants", result: {}, isError: false }],
-      timestamp: ts,
-    });
-    store.appendMessage(conv, { role: "assistant", content: "found", timestamp: ts });
-    store.appendMessage(conv, { role: "user", content: "track order", timestamp: ts });
-    expect(conv.messages[0]?.role).toBe("user");
-    expect(conv.messages[0]?.content).toBe("track order");
+    const trimmed = trimMessagesToWindow(
+      [
+        { role: "user", content: "find food", timestamp: ts },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [{ id: "1", name: "search_restaurants", args: {} }],
+          timestamp: ts,
+        },
+        {
+          role: "tool",
+          content: "",
+          toolResults: [{ id: "1", name: "search_restaurants", result: {}, isError: false }],
+          timestamp: ts,
+        },
+        { role: "assistant", content: "found", timestamp: ts },
+        { role: "user", content: "track order", timestamp: ts },
+      ],
+      4,
+    );
+    expect(trimmed[0]?.role).toBe("user");
+    expect(trimmed[0]?.content).toBe("track order");
+  });
+
+  it("classifies all 5 IST meal periods and handles weather fetch & failure honestly", async () => {
+    // UTC times mapped to IST (+05:30)
+    expect(getTimeContext(new Date("2026-12-23T02:00:00Z")).meal_period).toBe("breakfast"); // 07:30 IST
+    expect(getTimeContext(new Date("2026-12-23T07:00:00Z")).meal_period).toBe("lunch"); // 12:30 IST
+    expect(getTimeContext(new Date("2026-12-23T11:30:00Z")).meal_period).toBe("evening_snacks"); // 17:00 IST
+    expect(getTimeContext(new Date("2026-12-23T15:00:00Z")).meal_period).toBe("dinner"); // 20:30 IST
+    expect(getTimeContext(new Date("2026-12-23T18:30:00Z")).meal_period).toBe("late_night"); // 00:00 IST
+
+    clearWeatherCacheForTests();
+    let calls = 0;
+    const okFetch = (async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({ current: { temperature_2m: 26.4, precipitation: 0, weather_code: 2 } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const w1 = await getCityWeather("Bengaluru", okFetch);
+    const w2 = await getCityWeather("Bengaluru", okFetch);
+    expect(w1.available).toBe(true);
+    expect(w1.source).toBe("Open-Meteo");
+    expect(w1.temperature_c).toBe(26.4);
+    expect(w1.cached).toBe(false);
+    expect(w2.cached).toBe(true);
+    expect(calls).toBe(1);
+
+    clearWeatherCacheForTests();
+    const failFetch = (async () => {
+      throw new Error("timeout");
+    }) as typeof fetch;
+    const wFail = await getCityWeather("Pune", failFetch);
+    expect(wFail.available).toBe(false);
+    expect(wFail.temperature_c).toBeNull();
+    expect(wFail.condition).toBeNull();
   });
 
   it("compacts historical tool results while preserving IDs, prices, allergens, and latest full result", () => {
@@ -662,5 +712,226 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
     expect(resumed?.from_status).toBe("ACCEPTED");
     expect(resumed?.to_status).toBe("PREPARING");
     restartedSimulator.stop();
+  });
+
+  it("persists conversations across store restarts, hides thoughtSignature, blocks expired confirmations, and isolates users", async () => {
+    const userA = await createEvalToken({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+    const userB = await createEvalToken({ diet: "veg", city: "Pune" });
+
+    // Create persistent conversation using first ConversationStore instance
+    const store1 = new ConversationStore(built.prisma);
+    const conv = await store1.getOrCreate(userA.userId);
+    await store1.appendMessage(conv, {
+      role: "user",
+      content: "Find spicy vegetarian dinner under 400",
+      timestamp: new Date().toISOString(),
+    });
+    await store1.appendMessage(conv, {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "tc-sig",
+          name: "search_restaurants",
+          args: { city: "Bengaluru" },
+          thoughtSignature: "opaque-sig-internal",
+        },
+      ],
+      timestamp: new Date().toISOString(),
+    });
+    conv.turnCount = 1;
+    await store1.saveMetadata(conv);
+
+    // Simulate backend restart with a brand-new ConversationStore instance
+    const store2 = new ConversationStore(built.prisma);
+    const restored = await store2.getOrCreate(userA.userId, conv.id);
+    expect(restored.title).toContain("Find spicy vegetarian dinner");
+    expect(restored.turnCount).toBe(1);
+    expect(restored.messages[1]?.toolCalls?.[0]?.thoughtSignature).toBe("opaque-sig-internal");
+
+    // REST API exposes title & prose ONLY — never thoughtSignature or tool internals
+    const restGet = await built.app.inject({
+      method: "GET",
+      url: `/api/conversations/${conv.id}`,
+      headers: { authorization: `Bearer ${userA.token}` },
+    });
+    expect(restGet.statusCode).toBe(200);
+    expect(restGet.body).not.toContain("opaque-sig-internal");
+    expect(restGet.json().title).toContain("Find spicy vegetarian dinner");
+
+    // Cross-user CANNOT read, list, delete, or hijack User A's conversation
+    const crossList = (
+      await built.app.inject({
+        method: "GET",
+        url: "/api/conversations",
+        headers: { authorization: `Bearer ${userB.token}` },
+      })
+    ).json();
+    expect(crossList.conversations.some((c: { id: string }) => c.id === conv.id)).toBe(false);
+    const hijack = await store2.getOrCreate(userB.userId, conv.id);
+    expect(hijack.id).not.toBe(conv.id);
+
+    // Attach an EXPIRED confirmation to conv -> MUST NOT be restored as valid!
+    await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${userA.token}` },
+      payload: { dish_id: vegDish1, quantity: 1 },
+    });
+    const prev = (
+      await built.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers: { authorization: `Bearer ${userA.token}` },
+        payload: { delivery_address: "MG Road, Bengaluru" },
+      })
+    ).json();
+    await built.prisma.orderConfirmation.update({
+      where: { id: prev.confirmation_id },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    restored.pendingConfirmation = {
+      confirmationId: prev.confirmation_id,
+      expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      total: prev.total,
+      requiresHighValueReconfirmation: false,
+      stage: "AWAIT_FIRST_CONFIRM",
+      createdAtTurn: 1,
+      firstConfirmedAtTurn: null,
+      secondConfirmedAtTurn: null,
+    };
+    await store2.saveMetadata(restored);
+
+    const store3 = new ConversationStore(built.prisma);
+    const afterExpiry = await store3.getOrCreate(userA.userId, conv.id);
+    expect(afterExpiry.pendingConfirmation).toBeNull();
+
+    // Contextual recommendations endpoint returns ONLY open restaurants and safe dishes
+    const recs = await buildContextualRecommendations(
+      built.prisma,
+      { city: "Bengaluru", diet: "veg", allergens: ["peanut"], defaultBudget: 500 },
+      { fetchWeather: false },
+    );
+    expect(recs.suggestions.length).toBeGreaterThan(0);
+    for (const s of recs.suggestions) {
+      const rest = await built.prisma.restaurant.findUnique({ where: { id: s.restaurant_id } });
+      expect(rest?.isOpen).toBe(true);
+      expect(s.allergens).not.toContain("peanut");
+      expect(s.is_contextual_suggestion).toBe(true);
+    }
+
+    // Cleanup user-created conversations
+    await store3.deleteOwned(userA.userId, conv.id);
+    await store3.deleteOwned(userB.userId, hijack.id);
+  });
+
+  it("enforces server-side group guardrails (allergen, diet, Jain qty, budget, reset) via code", async () => {
+    const parsed = parseGroupConstraints(
+      "Order dinner for four people under ₹1,200. Two are vegetarian, one is Jain, and one has a peanut allergy.",
+      1,
+    );
+    expect(parsed).toMatchObject({
+      groupSize: 4,
+      maxBudget: 1200,
+      excludedAllergens: ["peanut"],
+      strictVegOnly: true,
+      strictJainOnly: false,
+      minJainQuantity: 1,
+    });
+    expect(isGroupResetRequest("cancel group order")).toBe(true);
+
+    // Account is nonveg with NO allergens — group rules must STILL block peanut, nonveg, >budget, & missing Jain!
+    const { token, userId } = await createEvalToken({
+      diet: "nonveg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 5000,
+    });
+
+    // Find one non-Jain safe veg dish under ₹300 in same restaurant as vegDish1 (if available)
+    const restId = (
+      await built.prisma.dish.findUnique({ where: { id: vegDish1 }, select: { restaurantId: true } })
+    )!.restaurantId;
+    const nonJainVeg = await built.prisma.dish.findFirst({
+      where: {
+        restaurantId: restId,
+        vegType: "veg",
+        jainFriendly: false,
+        price: { lte: 300 },
+        NOT: { allergens: { has: "peanut" } },
+      },
+      select: { id: true, price: true },
+    });
+
+    mock
+      .enqueueToolCall("add_to_cart", { dish_id: peanutDish, quantity: 1 })
+      .enqueueToolCall("add_to_cart", { dish_id: nonVegDish, quantity: 1 })
+      .enqueueToolCall("add_to_cart", { dish_id: highValueDish, quantity: 10 })
+      .enqueueText("Blocked unsafe group items.");
+    const t1 = await chatTurn(
+      token,
+      "Order dinner for four people under ₹1,200. Two are vegetarian, one is Jain, and one has a peanut allergy.",
+    );
+    const errCodes = t1.events
+      .filter((e) => e.type === "tool_call_error")
+      .map((e) => (e as { code: string }).code);
+    expect(errCodes).toEqual([
+      "GROUP_ALLERGEN_VIOLATION",
+      "GROUP_DIET_VIOLATION",
+      "GROUP_BUDGET_EXCEEDED",
+    ]);
+
+    // If a non-Jain veg dish exists, preview_order must block with GROUP_JAIN_OPTION_REQUIRED
+    if (nonJainVeg) {
+      mock
+        .enqueueToolCall("add_to_cart", { dish_id: nonJainVeg.id, quantity: 1 })
+        .enqueueToolCall("preview_order", { delivery_address: "MG Road, Bengaluru" })
+        .enqueueText("Need a Jain-friendly dish for the Jain guest.");
+      const t2 = await chatTurn(token, "add that vegetarian dish and preview", t1.conversationId);
+      const previewErr = t2.events.find(
+        (e) => e.type === "tool_call_error" && (e as { code: string }).code === "GROUP_JAIN_OPTION_REQUIRED",
+      );
+      expect(previewErr).toBeTruthy();
+    }
+
+    // Verify groupConstraints persisted in PostgreSQL across restart!
+    const freshStore = new ConversationStore(built.prisma);
+    const persisted = await freshStore.getOrCreate(userId, t1.conversationId);
+    expect(persisted.groupConstraints?.maxBudget).toBe(1200);
+    expect(persisted.groupConstraints?.excludedAllergens).toContain("peanut");
+    await freshStore.deleteOwned(userId, t1.conversationId);
+  });
+
+  it("maps Gemini 429 quota exhaustion to RATE_LIMITED without silent mock fallback", async () => {
+    const fake429Client = {
+      models: {
+        generateContentStream: async () => {
+          const err = new Error("429 RESOURCE_EXHAUSTED quota exceeded") as Error & {
+            status: number;
+          };
+          err.status = 429;
+          throw err;
+        },
+      },
+    };
+    const p = new GeminiProvider({
+      apiKey: "test-valid-key-not-placeholder",
+      model: "gemini-3.5-flash-lite",
+      maxRetries: 1,
+      baseRetryDelayMs: 5,
+      sleep: async () => {},
+      client: fake429Client as never,
+    });
+    await expect(
+      (async () => {
+        for await (const _ch of p.streamTurn({
+          systemPrompt: "sys",
+          messages: [{ role: "user", content: "hi", timestamp: new Date().toISOString() }],
+          tools: [],
+        })) {
+          // consume
+        }
+      })(),
+    ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
   });
 });

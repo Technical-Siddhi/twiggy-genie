@@ -123,7 +123,7 @@ export function Sidebar({
 
         {conversations.length === 0 ? (
           <p className="px-2 py-3 text-[11px] leading-relaxed text-[#78716C]">
-            No active chats yet. Conversations live in server memory during the current session.
+            No conversations yet. Your chats are saved securely to your account.
           </p>
         ) : (
           <div className="space-y-1">
@@ -144,9 +144,12 @@ export function Sidebar({
                       onSelectConversation(c.id);
                       onCloseMobile?.();
                     }}
+                    title={c.title}
                     className="flex-1 truncate text-left"
                   >
-                    Chat #{c.id.slice(0, 6)} · {c.turn_count} turn{c.turn_count === 1 ? "" : "s"}
+                    {c.title && c.title !== "New conversation"
+                      ? c.title
+                      : `Chat · ${c.turn_count} turn${c.turn_count === 1 ? "" : "s"}`}
                   </button>
                   <button
                     type="button"

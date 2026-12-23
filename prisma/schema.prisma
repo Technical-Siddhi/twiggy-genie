@@ -90,6 +90,7 @@ model User {
   confirmations OrderConfirmation[]
   orders        Order[]
   actedEvents   OrderEvent[]        @relation("EventActor")
+  conversations Conversation[]
 
   @@map("users")
 }
@@ -246,10 +247,11 @@ model OrderConfirmation {
   usedAt                  DateTime?          @map("used_at") @db.Timestamptz(6)
   createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  cart       Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cart       Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
   order      Order?
+  conversations Conversation[]
 
   @@index([userId, status, expiresAt])
   @@index([cartId])
@@ -331,4 +333,51 @@ model OrderEvent {
 
   @@index([orderId, createdAt])
   @@map("order_events")
+}
+
+// ============================================================================
+// 11. CONVERSATION & 12. CONVERSATION MESSAGE (PERSISTENT AGENT HISTORY)
+// ============================================================================
+
+model Conversation {
+  id                        String   @id @default(uuid()) @db.Uuid
+  userId                    String   @map("user_id") @db.Uuid
+  title                     String   @default("New conversation") @db.VarChar(120)
+  turnCount                 Int      @default(0) @map("turn_count")
+  /// Optional FK to pending order confirmation; NEVER restored if expired or consumed.
+  pendingConfirmationId     String?  @map("pending_confirmation_id") @db.Uuid
+  confirmationStage         String   @default("NONE") @map("confirmation_stage") @db.VarChar(32)
+  confirmationCreatedAtTurn Int?     @map("confirmation_created_at_turn")
+  firstConfirmedAtTurn      Int?     @map("first_confirmed_at_turn")
+  secondConfirmedAtTurn     Int?     @map("second_confirmed_at_turn")
+  /// Active server-enforced group ordering constraints (allergens, diet mix, budget, headcount)
+  groupConstraintsJson      Json?    @map("group_constraints_json")
+  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pendingConfirmation OrderConfirmation?    @relation(fields: [pendingConfirmationId], references: [id], onDelete: SetNull)
+  messages            ConversationMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([pendingConfirmationId])
+  @@map("conversations")
+}
+
+model ConversationMessage {
+  id              String   @id @default(uuid()) @db.Uuid
+  conversationId  String   @map("conversation_id") @db.Uuid
+  sequence        Int
+  role            String   @db.VarChar(16)
+  content         String   @db.Text
+  /// Internal provider tool-call metadata (incl. opaque Gemini thoughtSignature). Never exposed via API.
+  toolCallsJson   Json?    @map("tool_calls_json")
+  toolResultsJson Json?    @map("tool_results_json")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, sequence])
+  @@index([conversationId, sequence])
+  @@map("conversation_messages")
 }

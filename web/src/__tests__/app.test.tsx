@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AuthScreen } from "../components/AuthScreen";
@@ -578,5 +578,56 @@ describe("Consolidated bug-fix regression tests", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByRole("button", { name: "egg" })).toBeInTheDocument();
     expect(screen.getByText(/confirm directly with the restaurant/i)).toBeInTheDocument();
+  });
+
+  it("populates editable Hindi voice transcript without auto-submitting or auto-confirming", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const holder: {
+      current: {
+        lang: string;
+        onresult: ((e: unknown) => void) | null;
+        onend: (() => void) | null;
+      } | null;
+    } = { current: null };
+
+    class FakeSpeechRecognition {
+      lang = "en-IN";
+      continuous = false;
+      interimResults = true;
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      constructor() {
+        holder.current = this;
+      }
+      start() {}
+      stop() {
+        this.onend?.();
+      }
+    }
+
+    const w = window as unknown as { SpeechRecognition?: unknown };
+    const orig = w.SpeechRecognition;
+    w.SpeechRecognition = FakeSpeechRecognition;
+    try {
+      render(<ChatComposer streaming={false} onSend={onSend} onStop={() => {}} />);
+      await user.selectOptions(screen.getByLabelText("Voice input language"), "hi-IN");
+      await user.click(screen.getByRole("button", { name: "Start voice input" }));
+      expect(holder.current?.lang).toBe("hi-IN");
+
+      act(() => {
+        holder.current?.onresult?.({
+          resultIndex: 0,
+          results: [{ isFinal: true, 0: { transcript: "haan order kar do" } }],
+        });
+      });
+      const input = screen.getByPlaceholderText(/Ask Genie/i) as HTMLTextAreaElement;
+      expect(input.value).toBe("haan order kar do");
+      // Critical safety rule: voice transcript NEVER auto-submits or auto-confirms!
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      w.SpeechRecognition = orig;
+    }
   });
 });

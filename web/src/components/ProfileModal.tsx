@@ -177,8 +177,8 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <div className="flex items-start gap-2 rounded-xl border border-[#E7E0D6] bg-[#FAF7F2] p-3 text-[11px] text-[#57534E]">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E85D04]" />
             <span>
-              Your profile preferences persist in PostgreSQL. Chat conversation history is
-              currently stored in server memory and resets when the backend restarts.
+              Both your dining preferences and conversation history persist securely in
+              PostgreSQL. Expired or consumed order confirmations are never restored.
             </span>
           </div>
 

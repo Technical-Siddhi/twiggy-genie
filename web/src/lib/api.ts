@@ -2,6 +2,7 @@ import type {
   AgentSseEvent,
   AuthUser,
   CartView,
+  ContextualRecommendations,
   ConversationSummary,
   DietType,
   OrderEventEntry,
@@ -366,6 +367,10 @@ export const api = {
     return normalizeOrder(raw);
   },
 
+  getContextualRecommendations(token: string) {
+    return apiFetch<ContextualRecommendations>("/api/recommendations/context", token);
+  },
+
   // Conversations
   listConversations(token: string) {
     return apiFetch<{ total: number; conversations: ConversationSummary[] }>(
@@ -377,6 +382,7 @@ export const api = {
   getConversation(token: string, conversationId: string) {
     return apiFetch<{
       id: string;
+      title: string;
       turn_count: number;
       confirmation_stage: string;
       pending_confirmation: {

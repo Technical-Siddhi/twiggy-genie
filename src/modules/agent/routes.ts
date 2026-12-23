@@ -1,10 +1,12 @@
 import type { FastifyInstance, preHandlerHookHandler } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import type { PrismaClient } from "../../generated/prisma/client.js";
 import { AppError } from "../../lib/errors.js";
 import { extractBearerToken } from "../../plugins/auth.js";
 import type { OrderService } from "../orders/service.js";
 import type { OrderStatusSimulator, OrderTransitionPayload } from "../orders/simulator.js";
 import type { GenieAgent } from "./agent.js";
+import { buildContextualRecommendations } from "./context.js";
 import {
   ChatRequestSchema,
   ConversationIdParamsSchema,
@@ -23,6 +25,7 @@ export function registerAgentRoutes(
   options: {
     getAgent: () => GenieAgent;
     store: ConversationStore;
+    prisma: PrismaClient;
     orders: OrderService;
     simulator: OrderStatusSimulator;
     requireAuth: preHandlerHookHandler;
@@ -88,9 +91,25 @@ export function registerAgentRoutes(
     },
   );
 
-  // GET /api/conversations — List authenticated user's isolated conversations
+  // GET /api/recommendations/context — Time- and weather-aware real open catalog suggestions
+  typed.get("/api/recommendations/context", { preHandler: [options.requireAuth] }, async (request) => {
+    const profile = await options.prisma.userProfile.findUnique({
+      where: { userId: request.authUser!.id },
+    });
+    if (!profile) {
+      throw new AppError(404, "NOT_FOUND", "User profile not found.");
+    }
+    return buildContextualRecommendations(options.prisma, {
+      city: profile.city,
+      diet: profile.diet,
+      allergens: profile.allergens,
+      defaultBudget: profile.defaultBudget,
+    });
+  });
+
+  // GET /api/conversations — List authenticated user's persistent conversations
   typed.get("/api/conversations", { preHandler: [options.requireAuth] }, async (request) => {
-    const items = options.store.listOwned(request.authUser!.id);
+    const items = await options.store.listOwned(request.authUser!.id);
     return { total: items.length, conversations: items };
   });
 
@@ -102,12 +121,13 @@ export function registerAgentRoutes(
       schema: { params: ConversationIdParamsSchema },
     },
     async (request) => {
-      const conv = options.store.getOwned(request.authUser!.id, request.params.id);
+      const conv = await options.store.getOwned(request.authUser!.id, request.params.id);
       if (!conv) {
         throw new AppError(404, "NOT_FOUND", "Conversation not found.");
       }
       return {
         id: conv.id,
+        title: conv.title,
         turn_count: conv.turnCount,
         confirmation_stage: conv.pendingConfirmation?.stage ?? "NONE",
         pending_confirmation: conv.pendingConfirmation
@@ -120,11 +140,13 @@ export function registerAgentRoutes(
               stage: conv.pendingConfirmation.stage,
             }
           : null,
-        messages: conv.messages.filter((m) => m.role !== "tool").map((m) => ({
-          role: m.role,
-          content: m.content,
-          timestamp: m.timestamp,
-        })),
+        messages: conv.messages
+          .filter((m) => m.role !== "tool" && m.content.trim().length > 0)
+          .map((m) => ({
+            role: m.role,
+            content: m.content,
+            timestamp: m.timestamp,
+          })),
         updated_at: conv.updatedAt,
       };
     },
@@ -138,7 +160,7 @@ export function registerAgentRoutes(
       schema: { params: ConversationIdParamsSchema },
     },
     async (request) => {
-      const deleted = options.store.deleteOwned(request.authUser!.id, request.params.id);
+      const deleted = await options.store.deleteOwned(request.authUser!.id, request.params.id);
       if (!deleted) {
         throw new AppError(404, "NOT_FOUND", "Conversation not found.");
       }

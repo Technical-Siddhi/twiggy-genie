@@ -1,4 +1,5 @@
 import type { DietType } from "../../generated/prisma/enums.js";
+import type { GroupConstraints } from "./group-guardrails.js";
 
 /**
  * Replaceable LLM provider contract so Gemini can be swapped or mocked cleanly in tests.
@@ -160,9 +161,11 @@ export interface PendingConfirmationState {
 export interface ConversationState {
   id: string;
   userId: string;
+  title: string;
   turnCount: number;
   messages: AgentMessage[];
   pendingConfirmation: PendingConfirmationState | null;
+  groupConstraints?: GroupConstraints | null;
   createdAt: string;
   updatedAt: string;
 }

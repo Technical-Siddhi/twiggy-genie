@@ -212,7 +212,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   );
 
   // Genie AI Agent & SSE streaming routes (/api/chat, /api/conversations, /api/orders/:id/events)
-  const conversationStore = new ConversationStore();
+  const conversationStore = new ConversationStore(prisma);
   let cachedAgent: GenieAgent | null = null;
   const getAgent = (): GenieAgent => {
     if (cachedAgent) return cachedAgent;
@@ -241,6 +241,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAgentRoutes(app, {
     getAgent,
     store: conversationStore,
+    prisma,
     orders: orderService,
     simulator,
     requireAuth,

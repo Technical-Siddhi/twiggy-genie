@@ -2,8 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import { AppError, isAppError } from "../../lib/errors.js";
 import { advanceConfirmationStage, getConfirmationStage } from "./confirmation.js";
+import { getCityWeather, getTimeContext } from "./context.js";
+import {
+  formatGroupConstraintsSummary,
+  isGroupResetRequest,
+  parseGroupConstraints,
+  validateGroupAddToCart,
+  validateGroupCartForOrder,
+} from "./group-guardrails.js";
 import { GenieMcpClient } from "./mcp-client.js";
 import { buildGenieSystemPrompt } from "./prompts.js";
+import { compactToolResultForHistory } from "./providers/gemini.js";
 import { ConversationStore } from "./store.js";
 import type {
   AgentSseEvent,
@@ -60,7 +69,7 @@ export class GenieAgent {
   async *runTurn(params: RunTurnParams): AsyncIterable<AgentSseEvent> {
     const startedAt = Date.now();
     const messageId = randomUUID();
-    const conversation = this.store.getOrCreate(params.userId, params.conversationId);
+    const conversation = await this.store.getOrCreate(params.userId, params.conversationId);
     conversation.turnCount += 1;
     const currentTurn = conversation.turnCount;
 
@@ -96,10 +105,35 @@ export class GenieAgent {
 
     try {
       const prefs = await this.loadUserPrefs(params.userId);
-      const systemPrompt = buildGenieSystemPrompt(prefs);
+      // Parse or reset active server-side group constraints (persisted on conversation)
+      if (isGroupResetRequest(params.message)) {
+        conversation.groupConstraints = null;
+      } else {
+        const parsedGroup = parseGroupConstraints(
+          params.message,
+          currentTurn,
+          conversation.groupConstraints ?? null,
+        );
+        if (parsedGroup) {
+          conversation.groupConstraints = parsedGroup;
+        }
+      }
 
-      // Append user message to isolated conversation history
-      this.store.appendMessage(conversation, {
+      const timeCtx = getTimeContext();
+      const weatherCtx = await getCityWeather(prefs.city).catch(() => null);
+      const contextLines = [
+        `${timeCtx.local_time} IST (${timeCtx.label})`,
+        weatherCtx?.available
+          ? `Weather(${prefs.city}, Open-Meteo): ${weatherCtx.temperature_c}°C, ${weatherCtx.condition}`
+          : `Weather(${prefs.city}): unavailable`,
+        ...(conversation.groupConstraints
+          ? [`Active group rules (enforced server-side): ${formatGroupConstraintsSummary(conversation.groupConstraints)}`]
+          : []),
+      ];
+      const systemPrompt = buildGenieSystemPrompt(prefs, contextLines.join(" | "));
+
+      // Append user message to isolated persistent conversation history
+      await this.store.appendMessage(conversation, {
         role: "user",
         content: params.message,
         timestamp: new Date().toISOString(),
@@ -136,7 +170,7 @@ export class GenieAgent {
           message: promptText,
         };
         yield { type: "text_delta", delta: promptText };
-        this.store.appendMessage(conversation, {
+        await this.store.appendMessage(conversation, {
           role: "assistant",
           content: promptText,
           timestamp: new Date().toISOString(),
@@ -187,7 +221,7 @@ export class GenieAgent {
           const failMsg = errObj.message ?? "Your confirmation could not be reconfirmed. Please preview again.";
           fullText = failMsg;
           yield { type: "text_delta", delta: failMsg };
-          this.store.appendMessage(conversation, {
+          await this.store.appendMessage(conversation, {
             role: "assistant",
             content: failMsg,
             timestamp: new Date().toISOString(),
@@ -219,7 +253,7 @@ export class GenieAgent {
           "Got it — I have not placed the order. Your cart is still intact; let me know if you want to edit or clear anything.";
         fullText = declineText;
         yield { type: "text_delta", delta: declineText };
-        this.store.appendMessage(conversation, {
+        await this.store.appendMessage(conversation, {
           role: "assistant",
           content: declineText,
           timestamp: new Date().toISOString(),
@@ -262,7 +296,7 @@ export class GenieAgent {
         }
 
         if (pendingCalls.length === 0) {
-          this.store.appendMessage(conversation, {
+          await this.store.appendMessage(conversation, {
             role: "assistant",
             content: turnText,
             timestamp: new Date().toISOString(),
@@ -270,7 +304,7 @@ export class GenieAgent {
           break;
         }
 
-        this.store.appendMessage(conversation, {
+        await this.store.appendMessage(conversation, {
           role: "assistant",
           content: turnText,
           toolCalls: pendingCalls,
@@ -343,6 +377,48 @@ export class GenieAgent {
               result: { error: { code, message: msg } },
             });
             continue;
+          }
+
+          // HARD CODE-LEVEL ENFORCEMENT: Server-side group constraints (allergens, diet, Jain qty, budget)
+          if (conversation.groupConstraints) {
+            let groupViolation = null;
+            if (call.name === "add_to_cart") {
+              groupViolation = await validateGroupAddToCart(
+                this.prisma,
+                params.userId,
+                conversation.groupConstraints,
+                call.args as {
+                  dish_id?: string;
+                  quantity?: number;
+                  mode?: string;
+                  remove_dish_id?: string;
+                },
+              );
+            } else if (call.name === "preview_order" || call.name === "place_order") {
+              groupViolation = await validateGroupCartForOrder(
+                this.prisma,
+                params.userId,
+                conversation.groupConstraints,
+              );
+            }
+            if (groupViolation) {
+              const dur = Date.now() - callStart;
+              yield {
+                type: "tool_call_error",
+                call_id: call.id,
+                tool_name: call.name,
+                duration_ms: dur,
+                code: groupViolation.code,
+                message: groupViolation.message,
+              };
+              toolResults.push({
+                id: call.id,
+                name: call.name,
+                isError: true,
+                result: { error: { code: groupViolation.code, message: groupViolation.message } },
+              });
+              continue;
+            }
           }
 
           // Execute via REAL Streamable HTTP MCP Client
@@ -421,12 +497,26 @@ export class GenieAgent {
           });
         }
 
-        this.store.appendMessage(conversation, {
+        // Keep active-turn tool results in memory, persist compact copies in PostgreSQL
+        // to control DB growth while preserving IDs, prices, allergens, and confirmations.
+        const persistedToolResults = toolResults.map((tr) => ({
+          ...tr,
+          result:
+            tr.name === "search_restaurants" || tr.name === "get_menu" || tr.name === "track_order"
+              ? compactToolResultForHistory(tr.name, tr.result, tr.isError)
+              : tr.result,
+        }));
+        await this.store.appendMessage(conversation, {
           role: "tool",
           content: "",
-          toolResults,
+          toolResults: persistedToolResults,
           timestamp: new Date().toISOString(),
         });
+        // Restore full payload for the immediate next LLM step of this turn
+        const lastMsg = conversation.messages.at(-1);
+        if (lastMsg && lastMsg.role === "tool") {
+          lastMsg.toolResults = toolResults;
+        }
       }
 
       yield {
@@ -463,6 +553,9 @@ export class GenieAgent {
         confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
       };
     } finally {
+      await this.store.saveMetadata(conversation).catch(() => {
+        // Non-fatal on shutdown/disconnect; message inserts already persisted
+      });
       await mcpClient.close();
     }
   }

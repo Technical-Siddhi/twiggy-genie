@@ -187,10 +187,48 @@ export interface OrderTrackView {
 
 export interface ConversationSummary {
   id: string;
+  title: string;
   message_count: number;
   turn_count: number;
   confirmation_stage: string;
   updated_at: string;
+}
+
+export interface ContextualRecommendations {
+  city: string;
+  time: {
+    timezone: string;
+    local_time: string;
+    local_hour: number;
+    meal_period: string;
+    label: string;
+  };
+  weather: {
+    available: boolean;
+    source: string | null;
+    attribution: string | null;
+    city: string;
+    temperature_c: number | null;
+    condition: string | null;
+    fetched_at: string | null;
+    cached: boolean;
+    reason?: string;
+  };
+  weather_mood: string | null;
+  suggestions: Array<{
+    dish_id: string;
+    dish_name: string;
+    restaurant_id: string;
+    restaurant_name: string;
+    cuisine: string;
+    price: number;
+    veg_type: string;
+    spice_level: number;
+    allergens: string[];
+    reason: string;
+    is_contextual_suggestion: true;
+  }>;
+  note: string;
 }
 
 export interface TokenUsage {
