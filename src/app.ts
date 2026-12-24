@@ -88,7 +88,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin || config.corsOrigins.includes("*") || config.corsOrigins.includes(origin)) {
+      // Never permit wildcard "*" credentialed CORS reflection in production.
+      const allowWildcard =
+        config.nodeEnv !== "production" && config.corsOrigins.includes("*");
+      if (!origin || allowWildcard || (origin !== "*" && config.corsOrigins.includes(origin))) {
         cb(null, true);
         return;
       }
@@ -96,7 +99,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     },
     credentials: true,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "Accept", "Mcp-Session-Id"],
+    exposedHeaders: ["Mcp-Session-Id"],
   });
 
   await app.register(rateLimit, {

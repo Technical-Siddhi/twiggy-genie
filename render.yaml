@@ -1,0 +1,43 @@
+# Twiggy Genie — Render Blueprint (Free Tier, Singapore)
+# Database is hosted separately on Neon PostgreSQL (AWS Singapore, free_v3 — no 30-day expiry).
+# ZERO secrets are stored in this file.
+
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: node
+    region: singapore
+    plan: free
+    branch: main
+    healthCheckPath: /health
+    buildCommand: npm ci --include=dev && npm run build:server
+    startCommand: npm run start:prod
+    envVars:
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: ORDER_SIMULATOR_ENABLED
+        value: "true"
+      - key: ORDER_SIMULATOR_INTERVAL_MS
+        value: "15000"
+      - key: CONFIRMATION_TTL_MINUTES
+        value: "10"
+      - key: HIGH_VALUE_RECONFIRM_THRESHOLD
+        value: "2000"
+      - key: JWT_EXPIRES_IN
+        value: 1h
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
