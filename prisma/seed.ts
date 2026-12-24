@@ -146,71 +146,80 @@ async function main() {
 
   try {
     console.log(`Seeding ${restaurants.length} restaurants (preserving R001..R120 and closed records)...`);
-    for (const r of restaurants) {
-      await prisma.restaurant.upsert({
-        where: { id: r.id },
-        update: {
-          name: r.name,
-          city: r.city,
-          cuisine: r.cuisine,
-          description: r.description,
-          lat: r.lat,
-          lng: r.lng,
-          rating: r.rating,
-          openHours: r.open_hours,
-          isOpen: r.is_open,
-          priceBand: r.price_band,
-        },
-        create: {
-          id: r.id,
-          name: r.name,
-          city: r.city,
-          cuisine: r.cuisine,
-          description: r.description,
-          lat: r.lat,
-          lng: r.lng,
-          rating: r.rating,
-          openHours: r.open_hours,
-          isOpen: r.is_open,
-          priceBand: r.price_band,
-        },
-      });
-    }
+    // Parameterized bulk upserts stay fast and timeout-safe over remote cloud PostgreSQL links
+    // while remaining 100% idempotent and never deleting user/cart/order rows.
+    const restParams: unknown[] = [];
+    const restValues = restaurants.map((r, idx) => {
+      const o = idx * 11;
+      restParams.push(
+        r.id,
+        r.name,
+        r.city,
+        r.cuisine,
+        r.description,
+        r.lat,
+        r.lng,
+        r.rating,
+        r.open_hours,
+        r.is_open,
+        r.price_band,
+      );
+      return `($${o + 1},$${o + 2},$${o + 3},$${o + 4},$${o + 5},$${o + 6},$${o + 7},$${o + 8},$${o + 9},$${o + 10},$${o + 11},NOW(),NOW())`;
+    });
+    await pool.query(
+      `INSERT INTO restaurants (id, name, city, cuisine, description, lat, lng, rating, open_hours, is_open, price_band, created_at, updated_at)
+       VALUES ${restValues.join(",")}
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         city = EXCLUDED.city,
+         cuisine = EXCLUDED.cuisine,
+         description = EXCLUDED.description,
+         lat = EXCLUDED.lat,
+         lng = EXCLUDED.lng,
+         rating = EXCLUDED.rating,
+         open_hours = EXCLUDED.open_hours,
+         is_open = EXCLUDED.is_open,
+         price_band = EXCLUDED.price_band,
+         updated_at = NOW()`,
+      restParams,
+    );
 
     console.log(`Seeding ${dishes.length} dishes (preserving D0001..D3000, duplicates, spice_level=0)...`);
-    // Batched transactional upserts preserve idempotency without deleting any user/cart/order rows.
-    const BATCH_SIZE = 200;
+    const BATCH_SIZE = 250;
     for (let i = 0; i < dishes.length; i += BATCH_SIZE) {
       const batch = dishes.slice(i, i + BATCH_SIZE);
-      await prisma.$transaction(
-        batch.map((d) =>
-          prisma.dish.upsert({
-            where: { id: d.id },
-            update: {
-              restaurantId: d.restaurant_id,
-              name: d.name,
-              vegType: d.veg_type,
-              jainFriendly: d.jain_friendly,
-              spiceLevel: d.spice_level,
-              allergens: d.allergens,
-              price: d.price,
-              prepMinutes: d.prep_minutes,
-              rating: d.rating,
-            },
-            create: {
-              id: d.id,
-              restaurantId: d.restaurant_id,
-              name: d.name,
-              vegType: d.veg_type,
-              jainFriendly: d.jain_friendly,
-              spiceLevel: d.spice_level,
-              allergens: d.allergens,
-              price: d.price,
-              prepMinutes: d.prep_minutes,
-              rating: d.rating,
-            },
-          }),
-        ),
+      const params: unknown[] = [];
+      const values = batch.map((d, idx) => {
+        const o = idx * 10;
+        params.push(
+          d.id,
+          d.restaurant_id,
+          d.name,
+          d.veg_type,
+          d.jain_friendly,
+          d.spice_level,
+          d.allergens,
+          d.price,
+          d.prep_minutes,
+          d.rating,
+        );
+        return `($${o + 1},$${o + 2},$${o + 3},$${o + 4}::"VegType",$${o + 5},$${o + 6},$${o + 7}::text[],$${o + 8},$${o + 9},$${o + 10},NOW(),NOW())`;
+      });
+      await pool.query(
+        `INSERT INTO dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating, created_at, updated_at)
+         VALUES ${values.join(",")}
+         ON CONFLICT (id) DO UPDATE SET
+           restaurant_id = EXCLUDED.restaurant_id,
+           name = EXCLUDED.name,
+           veg_type = EXCLUDED.veg_type,
+           jain_friendly = EXCLUDED.jain_friendly,
+           spice_level = EXCLUDED.spice_level,
+           allergens = EXCLUDED.allergens,
+           price = EXCLUDED.price,
+           prep_minutes = EXCLUDED.prep_minutes,
+           rating = EXCLUDED.rating,
+           updated_at = NOW()`,
+        params,
       );
     }
 
