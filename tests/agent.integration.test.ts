@@ -127,6 +127,39 @@ describe("ConversationStore Turn-Boundary Safety", () => {
     expect(wFail.available).toBe(false);
     expect(wFail.temperature_c).toBeNull();
     expect(wFail.condition).toBeNull();
+
+    // Verify Open-Meteo HTTP 429 falls back cleanly to MET Norway (cloud-IP friendly, attributed)
+    clearWeatherCacheForTests();
+    const fallbackFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("open-meteo.com")) {
+        return new Response("", { status: 429 });
+      }
+      return new Response(
+        JSON.stringify({
+          properties: {
+            timeseries: [
+              {
+                data: {
+                  instant: { details: { air_temperature: 23.3 } },
+                  next_1_hours: {
+                    summary: { symbol_code: "partlycloudy_day" },
+                    details: { precipitation_amount: 0 },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+    const wFallback = await getCityWeather("Bengaluru", fallbackFetch);
+    expect(wFallback.available).toBe(true);
+    expect(wFallback.source).toBe("MET Norway");
+    expect(wFallback.temperature_c).toBe(23.3);
+    expect(wFallback.condition).toBe("Partly cloudy");
+    expect(wFallback.attribution).toContain("MET Norway");
   });
 
   it("compacts historical tool results while preserving IDs, prices, allergens, and latest full result", () => {
@@ -1021,5 +1054,120 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
         }
       })(),
     ).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+  });
+
+  it("preserves CORS allowlist headers on hijacked SSE endpoints (/api/chat and /api/orders/:id/events)", async () => {
+    const allowedOrigin = "https://twiggy-genie-chi-sage.vercel.app";
+    const evilOrigin = "https://evil.example.com";
+
+    const corsApp = await buildApp({
+      config: {
+        nodeEnv: "test",
+        corsOrigins: [allowedOrigin],
+        llmProvider: "mock",
+        orderSimulatorEnabled: false,
+      },
+      llmProvider: new MockProvider(),
+    });
+    const addr = await corsApp.app.listen({ host: "127.0.0.1", port: 0 });
+    const createdIds: string[] = [];
+
+    try {
+      const tokRes = await fetch(`${addr}/api/eval/token`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 }),
+      });
+      const tok = ((await tokRes.json()) as { token: string }).token;
+      const uid = (
+        JSON.parse(Buffer.from(tok.split(".")[1], "base64url").toString("utf8")) as { sub: string }
+      ).sub;
+      createdIds.push(uid);
+
+      // Allowed origin on POST /api/chat (hijacked SSE response)
+      const chatOk = await fetch(`${addr}/api/chat`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${tok}`,
+          origin: allowedOrigin,
+        },
+        body: JSON.stringify({ message: "hi" }),
+      });
+      expect(chatOk.status).toBe(200);
+      expect(chatOk.headers.get("access-control-allow-origin")).toBe(allowedOrigin);
+      expect(chatOk.headers.get("access-control-allow-credentials")).toBe("true");
+      expect(chatOk.headers.get("content-type")).toContain("text/event-stream");
+      await chatOk.text();
+
+      // Disallowed origin on POST /api/chat MUST NOT receive Access-Control-Allow-Origin
+      const chatEvil = await fetch(`${addr}/api/chat`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${tok}`,
+          origin: evilOrigin,
+        },
+        body: JSON.stringify({ message: "hi" }),
+      });
+      expect(chatEvil.headers.get("access-control-allow-origin")).toBeNull();
+      await chatEvil.text();
+
+      // Create an order so we can test GET /api/orders/:id/events hijacked SSE CORS
+      const dish = await corsApp.prisma.dish.findFirst({
+        where: { vegType: "veg", restaurant: { is: { city: "Bengaluru", isOpen: true } } },
+        orderBy: { id: "asc" },
+      });
+      await fetch(`${addr}/api/cart/items`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ dish_id: dish!.id, quantity: 1 }),
+      });
+      const prevRes = await fetch(`${addr}/api/orders/preview`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
+        body: JSON.stringify({}),
+      });
+      const confId = ((await prevRes.json()) as { confirmation_id: string }).confirmation_id;
+      const ordRes = await fetch(`${addr}/api/orders`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ confirmation_id: confId, idempotency_key: `cors-sse-${Date.now()}` }),
+      });
+      const orderId = ((await ordRes.json()) as { order_id: string }).order_id;
+
+      // Allowed origin on GET /api/orders/:id/events
+      const ctrlOk = new AbortController();
+      const evOk = await fetch(`${addr}/api/orders/${orderId}/events`, {
+        headers: { authorization: `Bearer ${tok}`, origin: allowedOrigin },
+        signal: ctrlOk.signal,
+      });
+      expect(evOk.status).toBe(200);
+      expect(evOk.headers.get("access-control-allow-origin")).toBe(allowedOrigin);
+      expect(evOk.headers.get("access-control-allow-credentials")).toBe("true");
+      ctrlOk.abort();
+
+      // Evil origin on GET /api/orders/:id/events
+      const ctrlEvil = new AbortController();
+      const evEvil = await fetch(`${addr}/api/orders/${orderId}/events`, {
+        headers: { authorization: `Bearer ${tok}`, origin: evilOrigin },
+        signal: ctrlEvil.signal,
+      });
+      expect(evEvil.headers.get("access-control-allow-origin")).toBeNull();
+      ctrlEvil.abort();
+    } finally {
+      for (const uid of createdIds) {
+        await corsApp.prisma.conversation.deleteMany({ where: { userId: uid } });
+        await corsApp.prisma.orderEvent.deleteMany({ where: { order: { userId: uid } } });
+        await corsApp.prisma.orderItem.deleteMany({ where: { order: { userId: uid } } });
+        await corsApp.prisma.order.deleteMany({ where: { userId: uid } });
+        await corsApp.prisma.orderConfirmation.deleteMany({ where: { userId: uid } });
+        await corsApp.prisma.cartItem.deleteMany({ where: { cart: { userId: uid } } });
+        await corsApp.prisma.cart.deleteMany({ where: { userId: uid } });
+        await corsApp.prisma.userProfile.deleteMany({ where: { userId: uid } });
+        await corsApp.prisma.user.deleteMany({ where: { id: uid } });
+      }
+      await corsApp.app.close();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { FastifyInstance, preHandlerHookHandler } from "fastify";
+import type { FastifyInstance, FastifyReply, preHandlerHookHandler } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import { AppError } from "../../lib/errors.js";
@@ -22,6 +22,33 @@ import type { AgentSseEvent } from "./types.js";
 function writeSseEvent(raw: NodeJS.WritableStream, event: AgentSseEvent | Record<string, unknown>, eventName?: string) {
   const name = eventName ?? (event as { type?: string }).type ?? "message";
   raw.write(`event: ${name}\ndata: ${JSON.stringify(event)}\n\n`);
+}
+
+/**
+ * Preserves headers already queued by Fastify plugins (especially @fastify/cors
+ * Access-Control-Allow-Origin, Access-Control-Allow-Credentials, and Vary) when
+ * taking over the raw Node socket with reply.hijack() for SSE streaming.
+ */
+function buildSseHeaders(reply: FastifyReply): Record<string, string | string[] | number> {
+  const headers: Record<string, string | string[] | number> = {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  };
+  for (const [key, val] of Object.entries(reply.getHeaders())) {
+    const lower = key.toLowerCase();
+    if (
+      val !== undefined &&
+      lower !== "content-type" &&
+      lower !== "cache-control" &&
+      lower !== "connection" &&
+      lower !== "content-length"
+    ) {
+      headers[key] = val;
+    }
+  }
+  return headers;
 }
 
 export function registerAgentRoutes(
@@ -59,12 +86,7 @@ export function registerAgentRoutes(
       });
 
       reply.hijack();
-      reply.raw.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "X-Accel-Buffering": "no",
-      });
+      reply.raw.writeHead(200, buildSseHeaders(reply));
 
       try {
         for await (const event of agent.runTurn({
@@ -218,12 +240,7 @@ export function registerAgentRoutes(
       const current = await options.orders.trackOrder(userId, orderId);
 
       reply.hijack();
-      reply.raw.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "X-Accel-Buffering": "no",
-      });
+      reply.raw.writeHead(200, buildSseHeaders(reply));
 
       writeSseEvent(reply.raw, { type: "snapshot", order: current }, "snapshot");
 

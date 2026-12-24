@@ -139,8 +139,8 @@ export function ChatComposer({ streaming, onSend, onStop }: ChatComposerProps) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder='Ask Genie... e.g. "Spicy veg under ₹300, no peanuts" or "make it two"'
-          className="max-h-32 flex-1 resize-none bg-transparent py-2 text-sm text-[#1C1917] placeholder:text-[#A8A29E] outline-none"
+          placeholder='Ask Genie: "Spicy veg under ₹300" or "make it two"'
+          className="min-h-[38px] max-h-32 flex-1 resize-none bg-transparent py-2 text-sm leading-snug text-[#1C1917] placeholder:text-[#A8A29E] placeholder:truncate outline-none"
         />
 
         {streaming ? (

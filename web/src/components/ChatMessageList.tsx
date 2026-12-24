@@ -346,7 +346,7 @@ export function ChatMessageList({
   if (messages.length === 0) {
     const weather = contextualRecs?.weather;
     return (
-      <div className="flex h-full flex-col items-center justify-center px-6 py-8 text-center">
+      <div className="flex min-h-full flex-col items-center justify-start sm:justify-center px-4 sm:px-6 py-6 sm:py-8 text-center">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] text-[#E85D04] shadow-sm ring-1 ring-orange-200/70">
           <Sparkles className="h-7 w-7" />
         </div>
@@ -375,7 +375,7 @@ export function ChatMessageList({
                 <CloudSun className="h-3.5 w-3.5 text-[#E85D04]" />
                 <strong>{weather.temperature_c}°C</strong>
                 <span>{weather.condition}</span>
-                <span className="text-[10px] text-[#78716C]">· Open-Meteo</span>
+                <span className="text-[10px] text-[#78716C]">· {weather.source ?? "Live"}</span>
               </span>
             )}
           </div>

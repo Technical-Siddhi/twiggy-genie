@@ -16,7 +16,7 @@ export interface TimeContext {
 
 export interface WeatherContext {
   available: boolean;
-  source: "Open-Meteo" | null;
+  source: "Open-Meteo" | "MET Norway" | null;
   attribution: string | null;
   city: string;
   temperature_c: number | null;
@@ -42,7 +42,8 @@ export interface ContextualDishSuggestion {
   is_contextual_suggestion: true;
 }
 
-const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes per city
+const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes per city to avoid cloud IP rate limits
+const MET_NORWAY_USER_AGENT = "TwiggyGenie/1.0 (https://github.com/Technical-Siddhi/twiggy-genie)";
 const weatherCache = new Map<string, { data: WeatherContext; expiresAt: number }>();
 
 /**
@@ -129,10 +130,28 @@ export function describeWmoWeatherCode(code: number): string {
 }
 
 /**
- * Fetches live weather for a supported city using Open-Meteo (free non-commercial API,
- * no API key or billing required, CC-BY 4.0 attribution).
+ * Maps MET Norway symbol_code values to human-readable condition + approximate WMO code.
+ */
+function parseMetNorwaySymbol(symbolCode?: string): { condition: string; code: number } {
+  const s = (symbolCode ?? "").toLowerCase();
+  if (s.includes("thunder")) return { condition: "Thunderstorm", code: 95 };
+  if (s.includes("snow")) return { condition: "Snow", code: 71 };
+  if (s.includes("heavyrain") || s.includes("rain")) return { condition: "Rain", code: 61 };
+  if (s.includes("drizzle") || s.includes("sleet")) return { condition: "Drizzle", code: 51 };
+  if (s.includes("fog")) return { condition: "Foggy", code: 45 };
+  if (s.includes("clearsky")) return { condition: "Clear sky", code: 0 };
+  if (s.includes("fair") || s.includes("partlycloudy") || s.includes("cloudy")) {
+    return { condition: "Partly cloudy", code: 2 };
+  }
+  return { condition: "Variable conditions", code: 3 };
+}
+
+/**
+ * Fetches live weather for a supported city using Open-Meteo (CC-BY 4.0) with automatic
+ * fallback to MET Norway Locationforecast 2.0 (free, no key, CC BY 4.0 / NLOD 2.0, cloud-IP friendly)
+ * when Open-Meteo returns HTTP 429 or fails on shared cloud egress IPs.
  * Uses ONLY city-centre coordinates (never asks for precise GPS location).
- * Caches per city for 10 min, enforces 3s timeout, and NEVER fabricates weather data.
+ * Caches per city for 30 min, enforces 3s timeout per provider, and NEVER fabricates weather data.
  */
 export async function getCityWeather(
   city: string,
@@ -161,10 +180,12 @@ export async function getCityWeather(
     };
   }
 
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lng}&current=temperature_2m,precipitation,weather_code&timezone=Asia%2FKolkata`;
+  const errors: string[] = [];
 
+  // Primary provider: Open-Meteo
+  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lng}&current=temperature_2m,precipitation,weather_code&timezone=Asia%2FKolkata`;
   try {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(3000) });
+    const res = await fetchFn(openMeteoUrl, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -198,20 +219,75 @@ export async function getCityWeather(
     weatherCache.set(key, { data, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS });
     return data;
   } catch (err) {
-    return {
-      available: false,
-      source: null,
-      attribution: null,
-      city,
-      temperature_c: null,
-      precipitation_mm: null,
-      weather_code: null,
-      condition: null,
-      fetched_at: null,
-      cached: false,
-      reason: err instanceof Error ? `Weather unavailable (${err.message})` : "Weather unavailable",
-    };
+    errors.push(`Open-Meteo: ${err instanceof Error ? err.message : "failed"}`);
   }
+
+  // Fallback provider: MET Norway Locationforecast 2.0 (free, no key, requires User-Agent)
+  const metUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${coords.lat.toFixed(4)}&lon=${coords.lng.toFixed(4)}`;
+  try {
+    const res = await fetchFn(metUrl, {
+      headers: { "User-Agent": MET_NORWAY_USER_AGENT },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const json = (await res.json()) as {
+      properties?: {
+        timeseries?: Array<{
+          data?: {
+            instant?: { details?: { air_temperature?: number } };
+            next_1_hours?: {
+              summary?: { symbol_code?: string };
+              details?: { precipitation_amount?: number };
+            };
+          };
+        }>;
+      };
+    };
+    const first = json.properties?.timeseries?.[0]?.data;
+    const temp = typeof first?.instant?.details?.air_temperature === "number"
+      ? first.instant.details.air_temperature
+      : null;
+    if (temp === null) {
+      throw new Error("Incomplete MET Norway payload");
+    }
+    const precip = typeof first?.next_1_hours?.details?.precipitation_amount === "number"
+      ? first.next_1_hours.details.precipitation_amount
+      : null;
+    const { condition, code } = parseMetNorwaySymbol(first?.next_1_hours?.summary?.symbol_code);
+
+    const data: WeatherContext = {
+      available: true,
+      source: "MET Norway",
+      attribution: "Weather data by MET Norway (CC BY 4.0 / NLOD 2.0)",
+      city,
+      temperature_c: Math.round(temp * 10) / 10,
+      precipitation_mm: precip,
+      weather_code: code,
+      condition,
+      fetched_at: new Date().toISOString(),
+      cached: false,
+    };
+    weatherCache.set(key, { data, expiresAt: Date.now() + WEATHER_CACHE_TTL_MS });
+    return data;
+  } catch (err) {
+    errors.push(`MET Norway: ${err instanceof Error ? err.message : "failed"}`);
+  }
+
+  return {
+    available: false,
+    source: null,
+    attribution: null,
+    city,
+    temperature_c: null,
+    precipitation_mm: null,
+    weather_code: null,
+    condition: null,
+    fetched_at: null,
+    cached: false,
+    reason: `Weather unavailable (${errors.join("; ")})`,
+  };
 }
 
 export function clearWeatherCacheForTests() {
