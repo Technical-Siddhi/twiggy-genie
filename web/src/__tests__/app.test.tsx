@@ -185,6 +185,30 @@ describe("CartPanel", () => {
     await user.click(screen.getByRole("button", { name: /Preview order to confirm/i }));
     expect(onPreview).toHaveBeenCalledTimes(1);
   });
+
+  it("shows active Group rules badge and Reset group button without hiding account guardrails", async () => {
+    const user = userEvent.setup();
+    const onResetGroupMode = vi.fn();
+    render(
+      <CartPanel
+        cart={null}
+        userDiet="veg"
+        userAllergens={["peanut"]}
+        groupModeActive={true}
+        busy={false}
+        onUpdateQty={() => {}}
+        onRemoveItem={() => {}}
+        onClearCart={() => {}}
+        onResetGroupMode={onResetGroupMode}
+        onPreviewOrder={() => {}}
+      />,
+    );
+    expect(screen.getByText("Group rules active")).toBeInTheDocument();
+    expect(screen.getByText("veg")).toBeInTheDocument();
+    expect(screen.getByText("no peanut")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset group" }));
+    expect(onResetGroupMode).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("ChatComposer", () => {

@@ -25,6 +25,27 @@ import type {
 
 const MAX_TOOL_ITERATIONS = 8;
 
+/**
+ * Detects pure existing-cart preview requests in English, Hindi (Devanagari), and Hinglish.
+ * Fails closed to false whenever the prompt also asks to add, swap, search, remove, filter, or cancel.
+ */
+export function isPreviewOnlyRequest(message: string): boolean {
+  const clean = message.trim();
+  if (!clean) return false;
+  const hasPreviewIntent =
+    /\b(?:preview\s+(?:my\s+)?(?:current\s+)?(?:cart|order)|show\s+(?:me\s+)?(?:my\s+)?(?:cart\s+|order\s+)?preview|check\s*out\s+(?:my\s+)?(?:current\s+)?(?:cart|order)?|(?:cart|order)\s+(?:ka\s+)?preview\s*(?:dikha(?:o|do|de)|batao|bata\s*do|karo|dekhna)?)\b/i.test(
+      clean,
+    ) ||
+    /(?:कार्ट|ऑर्डर)(?:\s+का)?\s+प्रीव्यू(?:\s+(?:दिखाओ|दिखाइए|दिखा\s*दो|बताओ|करो))?/.test(clean);
+  if (!hasPreviewIntent) return false;
+  const hasOtherAction =
+    /\b(add|jod(?:o|na)?|swap|replace|badl(?:o|na)?|remove|hat(?:a|ao)|delete|clear|find|search|khoj(?:o)?|recommend|suggest|bata(?:o)?\s+(?:kuch|koi)|spicy|mild|cheap|cancel|track|menu|under\s*₹?\d|for\s+\d+\s*(?:people|persons|guests|friends))\b/i.test(
+      clean,
+    ) ||
+    /(?:जोड़|हटा|बदल|सुझा|खोज|कैंसल|मेनू|रद्द|के\s*अंदर)/.test(clean);
+  return !hasOtherAction;
+}
+
 export interface RunTurnParams {
   userId: string;
   bearerToken: string;
@@ -118,19 +139,6 @@ export class GenieAgent {
           conversation.groupConstraints = parsedGroup;
         }
       }
-
-      const timeCtx = getTimeContext();
-      const weatherCtx = await getCityWeather(prefs.city).catch(() => null);
-      const contextLines = [
-        `${timeCtx.local_time} IST (${timeCtx.label})`,
-        weatherCtx?.available
-          ? `Weather(${prefs.city}, Open-Meteo): ${weatherCtx.temperature_c}°C, ${weatherCtx.condition}`
-          : `Weather(${prefs.city}): unavailable`,
-        ...(conversation.groupConstraints
-          ? [`Active group rules (enforced server-side): ${formatGroupConstraintsSummary(conversation.groupConstraints)}`]
-          : []),
-      ];
-      const systemPrompt = buildGenieSystemPrompt(prefs, contextLines.join(" | "));
 
       // Append user message to isolated persistent conversation history
       await this.store.appendMessage(conversation, {
@@ -270,6 +278,255 @@ export class GenieAgent {
         };
         return;
       }
+
+      // Deterministic fast path for pure existing-cart preview requests:
+      // Runs ONLY view_cart + preview_order over real /mcp (0 Gemini calls, 0 cart mutations,
+      // 0 unrelated recommendations, works even if Gemini is RATE_LIMITED!).
+      if (isPreviewOnlyRequest(params.message)) {
+        const vcCallId = `vc-${randomUUID()}`;
+        const vcStart = Date.now();
+        toolCallCount += 1;
+        yield { type: "tool_call_started", call_id: vcCallId, tool_name: "view_cart", args: {} };
+        const vcRes = await mcpClient.callTool("view_cart", {});
+        const vcDur = Date.now() - vcStart;
+
+        if (vcRes.isError) {
+          const errObj = (vcRes.payload.error as { code?: string; message?: string }) ?? {};
+          yield {
+            type: "tool_call_error",
+            call_id: vcCallId,
+            tool_name: "view_cart",
+            duration_ms: vcDur,
+            code: errObj.code ?? "TOOL_ERROR",
+            message: errObj.message ?? "Could not inspect your cart.",
+          };
+          const errMsg = errObj.message ?? "Could not load your cart right now. Please try again.";
+          fullText = errMsg;
+          yield { type: "text_delta", delta: errMsg };
+          await this.store.appendMessage(conversation, {
+            role: "assistant",
+            content: errMsg,
+            timestamp: new Date().toISOString(),
+          });
+          yield {
+            type: "done",
+            conversation_id: conversation.id,
+            message_id: messageId,
+            text: fullText,
+            tool_call_count: toolCallCount,
+            latency_ms: Date.now() - startedAt,
+            usage: totalUsage,
+            confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+          };
+          return;
+        }
+
+        yield {
+          type: "tool_call_completed",
+          call_id: vcCallId,
+          tool_name: "view_cart",
+          duration_ms: vcDur,
+          summary: summarizeToolPayload("view_cart", vcRes.payload),
+        };
+        yield { type: "cart_updated", cart: vcRes.payload };
+
+        const itemCount = Number(vcRes.payload.item_count ?? 0);
+        if (itemCount <= 0) {
+          const emptyMsg = "Your cart is currently empty. Add a dish first, then ask me to preview your order.";
+          fullText = emptyMsg;
+          yield { type: "text_delta", delta: emptyMsg };
+          await this.store.appendMessage(conversation, {
+            role: "assistant",
+            content: emptyMsg,
+            timestamp: new Date().toISOString(),
+          });
+          yield {
+            type: "done",
+            conversation_id: conversation.id,
+            message_id: messageId,
+            text: fullText,
+            tool_call_count: toolCallCount,
+            latency_ms: Date.now() - startedAt,
+            usage: totalUsage,
+            confirmation_stage: "NONE",
+          };
+          return;
+        }
+
+        // Enforce active group constraints BEFORE preview_order (same rule as normal loop)
+        const pvCallId = `pv-${randomUUID()}`;
+        const pvStart = Date.now();
+        toolCallCount += 1;
+        yield { type: "tool_call_started", call_id: pvCallId, tool_name: "preview_order", args: {} };
+
+        if (conversation.groupConstraints) {
+          const gv = await validateGroupCartForOrder(
+            this.prisma,
+            params.userId,
+            conversation.groupConstraints,
+          );
+          if (gv) {
+            const gvDur = Date.now() - pvStart;
+            yield {
+              type: "tool_call_error",
+              call_id: pvCallId,
+              tool_name: "preview_order",
+              duration_ms: gvDur,
+              code: gv.code,
+              message: gv.message,
+            };
+            const gvMsg =
+              `${gv.message}\n\n` +
+              `I did not modify your cart. If this is no longer a group order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails will stay active.`;
+            fullText = gvMsg;
+            yield { type: "text_delta", delta: gvMsg };
+            await this.store.appendMessage(conversation, {
+              role: "assistant",
+              content: gvMsg,
+              timestamp: new Date().toISOString(),
+            });
+            yield {
+              type: "done",
+              conversation_id: conversation.id,
+              message_id: messageId,
+              text: fullText,
+              tool_call_count: toolCallCount,
+              latency_ms: Date.now() - startedAt,
+              usage: totalUsage,
+              confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+            };
+            return;
+          }
+        }
+
+        const pvRes = await mcpClient.callTool("preview_order", {});
+        const pvDur = Date.now() - pvStart;
+        if (pvRes.isError) {
+          const errObj = (pvRes.payload.error as { code?: string; message?: string }) ?? {};
+          const code = errObj.code ?? "TOOL_ERROR";
+          const msg = errObj.message ?? "Could not preview your order.";
+          yield {
+            type: "tool_call_error",
+            call_id: pvCallId,
+            tool_name: "preview_order",
+            duration_ms: pvDur,
+            code,
+            message: msg,
+          };
+          const hint = code.startsWith("GROUP_")
+            ? `\n\nI did not modify your cart. If this is a solo order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails remain active.`
+            : "\n\nI did not modify your cart.";
+          fullText = `${msg}${hint}`;
+          yield { type: "text_delta", delta: fullText };
+          await this.store.appendMessage(conversation, {
+            role: "assistant",
+            content: fullText,
+            timestamp: new Date().toISOString(),
+          });
+          yield {
+            type: "done",
+            conversation_id: conversation.id,
+            message_id: messageId,
+            text: fullText,
+            tool_call_count: toolCallCount,
+            latency_ms: Date.now() - startedAt,
+            usage: totalUsage,
+            confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+          };
+          return;
+        }
+
+        yield {
+          type: "tool_call_completed",
+          call_id: pvCallId,
+          tool_name: "preview_order",
+          duration_ms: pvDur,
+          summary: summarizeToolPayload("preview_order", pvRes.payload),
+        };
+
+        const confId = String(pvRes.payload.confirmation_id ?? "");
+        const expiresAt = String(pvRes.payload.expires_at ?? "");
+        const total = Number(pvRes.payload.total ?? 0);
+        const needsHv = Boolean(pvRes.payload.requires_high_value_reconfirmation);
+        const restName = String(
+          ((pvRes.payload.restaurant as { name?: string } | undefined)?.name) ?? "Restaurant",
+        );
+        const eta = pvRes.payload.eta_minutes;
+        const addr = String(pvRes.payload.delivery_address ?? prefs.address ?? "");
+        const items = Array.isArray(pvRes.payload.items)
+          ? (pvRes.payload.items as Array<{ quantity?: number; dish_name?: string; name?: string; line_total?: number }>)
+          : [];
+        const itemLines = items.map(
+          (it) => `- ${it.quantity ?? 1}× ${it.name ?? it.dish_name ?? "Item"} (₹${it.line_total ?? 0})`,
+        );
+
+        conversation.pendingConfirmation = {
+          confirmationId: confId,
+          expiresAt,
+          total,
+          requiresHighValueReconfirmation: needsHv,
+          stage: "AWAIT_FIRST_CONFIRM",
+          createdAtTurn: currentTurn,
+          firstConfirmedAtTurn: null,
+          secondConfirmedAtTurn: null,
+        };
+        yield { type: "order_preview", preview: pvRes.payload };
+        yield {
+          type: "confirmation_required",
+          confirmation_id: confId,
+          expires_at: expiresAt,
+          total,
+          stage: "first",
+          message: needsHv
+            ? `Please confirm this order preview (₹${total}). Because it exceeds ₹2,000, a second confirmation will also be requested.`
+            : `Please reply "yes" to confirm placing this order for ₹${total}.`,
+        };
+
+        fullText = [
+          `Here is your order preview for **${restName}**:`,
+          ...itemLines,
+          `- **Total:** ₹${total}`,
+          ...(typeof eta === "number" ? [`- **Estimated Delivery Time:** ${eta} minutes`] : []),
+          ...(addr ? [`- **Delivery Address:** ${addr}`] : []),
+          "",
+          needsHv
+            ? "This order exceeds ₹2,000, so it requires two separate explicit confirmations. Please reply **yes** (or click Confirm) to proceed."
+            : "Please reply **yes** (or click **Yes, place order**) to confirm before I place this order.",
+        ].join("\n");
+
+        yield { type: "text_delta", delta: fullText };
+        await this.store.appendMessage(conversation, {
+          role: "assistant",
+          content: fullText,
+          timestamp: new Date().toISOString(),
+        });
+        yield {
+          type: "done",
+          conversation_id: conversation.id,
+          message_id: messageId,
+          text: fullText,
+          tool_call_count: toolCallCount,
+          latency_ms: Date.now() - startedAt,
+          usage: totalUsage,
+          confirmation_stage: getConfirmationStage(conversation.pendingConfirmation),
+        };
+        return;
+      }
+
+      // Fetch optional live weather context ONLY when entering the LLM loop
+      // (deterministic preview-only, decline, and Stage-2 prompt paths never wait on weather APIs!).
+      const timeCtx = getTimeContext();
+      const weatherCtx = await getCityWeather(prefs.city).catch(() => null);
+      const contextLines = [
+        `${timeCtx.local_time} IST (${timeCtx.label})`,
+        weatherCtx?.available
+          ? `Weather(${prefs.city}, ${weatherCtx.source ?? "Live"}): ${weatherCtx.temperature_c}°C, ${weatherCtx.condition}`
+          : `Weather(${prefs.city}): unavailable`,
+        ...(conversation.groupConstraints
+          ? [`Active group rules (enforced server-side): ${formatGroupConstraintsSummary(conversation.groupConstraints)}`]
+          : []),
+      ];
+      const systemPrompt = buildGenieSystemPrompt(prefs, contextLines.join(" | "));
 
       // Bounded LLM <-> MCP tool-calling loop
       for (let step = 0; step < MAX_TOOL_ITERATIONS; step++) {

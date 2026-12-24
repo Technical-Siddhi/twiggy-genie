@@ -5,10 +5,12 @@ interface CartPanelProps {
   cart: CartView | null;
   userDiet?: DietType;
   userAllergens?: string[];
+  groupModeActive?: boolean;
   busy: boolean;
   onUpdateQty: (itemId: string, qty: number) => void;
   onRemoveItem: (itemId: string) => void;
   onClearCart: () => void;
+  onResetGroupMode?: () => void;
   onPreviewOrder: () => void;
   onCloseMobile?: () => void;
 }
@@ -23,10 +25,12 @@ export function CartPanel({
   cart,
   userDiet,
   userAllergens = [],
+  groupModeActive = false,
   busy,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
+  onResetGroupMode,
   onPreviewOrder,
   onCloseMobile,
 }: CartPanelProps) {
@@ -92,6 +96,19 @@ export function CartPanel({
             <span className="text-[#78716C]">no blocked allergens</span>
           )}
         </div>
+        {groupModeActive && onResetGroupMode && (
+          <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-2 py-1 text-[10px] text-amber-900 ring-1 ring-amber-200">
+            <span className="font-medium">Group rules active</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onResetGroupMode}
+              className="font-semibold text-[#C2410C] underline hover:text-[#9A3412] disabled:opacity-50"
+            >
+              Reset group
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Cart body */}

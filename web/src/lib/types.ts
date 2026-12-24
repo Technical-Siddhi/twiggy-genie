@@ -366,6 +366,8 @@ export interface UiChatMessage {
     stage: "first" | "second";
     threshold?: number;
     message: string;
+    /** True when preview originated from the direct Cart button (works without Gemini). */
+    direct?: boolean;
   };
   placedOrder?: Record<string, unknown>;
   error?: { code: string; message: string; retryable?: boolean };

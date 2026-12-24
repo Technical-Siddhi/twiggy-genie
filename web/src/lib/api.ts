@@ -334,6 +334,25 @@ export const api = {
     return apiFetch<CartView>("/api/cart", token, { method: "DELETE" });
   },
 
+  getGroupMode(token: string) {
+    return apiFetch<{
+      active: boolean;
+      conversation_id: string | null;
+      constraints: {
+        groupSize?: number | null;
+        maxBudget?: number | null;
+        minJainQuantity?: number;
+        excludedAllergens?: string[];
+      } | null;
+    }>("/api/group-mode", token);
+  },
+
+  resetGroupMode(token: string) {
+    return apiFetch<{ reset: boolean; cleared_conversations: number }>("/api/group-mode", token, {
+      method: "DELETE",
+    });
+  },
+
   // Orders & Confirmation
   async previewOrder(token: string, delivery_address?: string) {
     const raw = await apiFetch<Record<string, unknown>>("/api/orders/preview", token, {

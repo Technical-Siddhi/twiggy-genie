@@ -20,7 +20,13 @@ import {
 } from "../src/modules/agent/group-guardrails.js";
 import { ConversationStore, trimMessagesToWindow } from "../src/modules/agent/store.js";
 import { OrderStatusSimulator } from "../src/modules/orders/simulator.js";
-import type { AgentSseEvent } from "../src/modules/agent/types.js";
+import { AppError } from "../src/lib/errors.js";
+import { GenieAgent, isPreviewOnlyRequest } from "../src/modules/agent/agent.js";
+import type {
+  AgentSseEvent,
+  LLMProvider,
+  ProviderStreamChunk,
+} from "../src/modules/agent/types.js";
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -1169,5 +1175,231 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
       }
       await corsApp.app.close();
     }
+  });
+
+  it("reproduces multi-turn preview scenario: preserves group budget, uses 2 MCP tools (0 Gemini/mutations), and survives 429", async () => {
+    // 1. Unit check: pure preview-only intent detection (EN/HI/Hinglish) fails closed on compound actions
+    expect(isPreviewOnlyRequest("Please preview my current cart order so I can confirm.")).toBe(true);
+    expect(isPreviewOnlyRequest("preview my cart")).toBe(true);
+    expect(isPreviewOnlyRequest("show me my order preview")).toBe(true);
+    expect(isPreviewOnlyRequest("cart ka preview dikhao")).toBe(true);
+    expect(isPreviewOnlyRequest("मेरे ऑर्डर का प्रीव्यू दिखाओ")).toBe(true);
+    expect(isPreviewOnlyRequest("Add Masala Dosa and preview my order")).toBe(false);
+    expect(isPreviewOnlyRequest("Swap paneer for something mild and preview")).toBe(false);
+    expect(isPreviewOnlyRequest("Find veg under ₹250 and preview")).toBe(false);
+    expect(isPreviewOnlyRequest("dosa add karo aur cart ka preview dikhao")).toBe(false);
+    expect(isPreviewOnlyRequest("पनीर हटाओ और ऑर्डर का प्रीव्यू दिखाओ")).toBe(false);
+
+    // 2. Unit check: solo budget query MUST NOT overwrite active group maxBudget from 1200 -> 250
+    const initialGroup = parseGroupConstraints(
+      "Order dinner for 4 under ₹1,200: 2 veg, 1 Jain, 1 peanut allergy.",
+      2,
+      null,
+    );
+    expect(initialGroup?.maxBudget).toBe(1200);
+    const afterSolo = parseGroupConstraints(
+      "Kuch halka aur tasty suggest karo under ₹250",
+      5,
+      initialGroup,
+    );
+    expect(afterSolo?.maxBudget).toBe(1200);
+    expect(afterSolo?.minJainQuantity).toBe(1);
+    const afterExplicitGroupBudget = parseGroupConstraints(
+      "Keep the group total under ₹900",
+      6,
+      afterSolo,
+    );
+    expect(afterExplicitGroupBudget?.maxBudget).toBe(900);
+
+    // 3. Always-429 Gemini provider proves preview-only works with 0 LLM calls
+    let llmCalls = 0;
+    const always429Provider: LLMProvider = {
+      name: "gemini",
+      model: "gemini-3.5-flash-lite",
+      async *streamTurn(): AsyncIterable<ProviderStreamChunk> {
+        llmCalls += 1;
+        throw new AppError(429, "RATE_LIMITED", "AI rate limit or quota reached.");
+      },
+    };
+
+    const { token, userId } = await createEvalToken({
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Pune",
+      budget: 500,
+    });
+    const nonJainVegDish = await built.prisma.dish.findFirst({
+      where: {
+        vegType: "veg",
+        jainFriendly: false,
+        NOT: { allergens: { has: "peanut" } },
+        restaurant: { is: { city: "Pune", isOpen: true } },
+        price: { lte: 350 },
+      },
+      orderBy: { id: "asc" },
+    });
+    const jainVegDish = await built.prisma.dish.findFirst({
+      where: {
+        vegType: "veg",
+        jainFriendly: true,
+        NOT: { allergens: { has: "peanut" } },
+        restaurant: { is: { city: "Pune", isOpen: true } },
+        price: { lte: 350 },
+      },
+      orderBy: { id: "asc" },
+    });
+    expect(nonJainVegDish).toBeTruthy();
+    expect(jainVegDish).toBeTruthy();
+
+    const store = new ConversationStore(built.prisma);
+    const previewAgent = new GenieAgent(built.prisma, always429Provider, store);
+    let convId: string | undefined;
+
+    try {
+      // Cart contains 1 non-Jain veg item (exact Pune screenshot state)
+      await built.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { dish_id: nonJainVegDish!.id, quantity: 1 },
+      });
+
+      const conv = await store.getOrCreate(userId);
+      convId = conv.id;
+      conv.groupConstraints = initialGroup;
+      await store.saveMetadata(conv);
+
+      // Run exact failing prompt against ALWAYS-429 Gemini!
+      const events1: AgentSseEvent[] = [];
+      for await (const ev of previewAgent.runTurn({
+        userId,
+        bearerToken: token,
+        conversationId: convId,
+        message: "Please preview my current cart order so I can confirm.",
+        mcpUrl: `${baseUrl}/mcp`,
+      })) {
+        events1.push(ev);
+      }
+
+      const started1 = events1
+        .filter((e): e is Extract<AgentSseEvent, { type: "tool_call_started" }> => e.type === "tool_call_started")
+        .map((e) => e.tool_name);
+      expect(started1).toEqual(["view_cart", "preview_order"]);
+      expect(llmCalls).toBe(0);
+      expect(events1.some((e) => e.type === "tool_call_error" && e.code === "GROUP_JAIN_OPTION_REQUIRED")).toBe(true);
+      expect(events1.some((e) => e.type === "error" && e.code === "RATE_LIMITED")).toBe(false);
+      // Cart MUST remain completely untouched!
+      const cartAfterFail = (
+        await built.app.inject({
+          method: "GET",
+          url: "/api/cart",
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).json();
+      expect(cartAfterFail.item_count).toBe(1);
+      expect(cartAfterFail.items[0].dish_id).toBe(nonJainVegDish!.id);
+
+      // After resetting group rules and keeping a valid cart, preview succeeds with ONLY 2 tools & 0 LLM calls
+      await built.app.inject({
+        method: "DELETE",
+        url: "/api/group-mode",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      await built.app.inject({ method: "DELETE", url: "/api/cart", headers: { authorization: `Bearer ${token}` } });
+      await built.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { dish_id: jainVegDish!.id, quantity: 1 },
+      });
+
+      const events2: AgentSseEvent[] = [];
+      for await (const ev of previewAgent.runTurn({
+        userId,
+        bearerToken: token,
+        conversationId: convId,
+        message: "Please preview my current cart order so I can confirm.",
+        mcpUrl: `${baseUrl}/mcp`,
+      })) {
+        events2.push(ev);
+      }
+      const started2 = events2
+        .filter((e): e is Extract<AgentSseEvent, { type: "tool_call_started" }> => e.type === "tool_call_started")
+        .map((e) => e.tool_name);
+      expect(started2).toEqual(["view_cart", "preview_order"]);
+      expect(llmCalls).toBe(0);
+      expect(events2.some((e) => e.type === "order_preview")).toBe(true);
+      expect(events2.some((e) => e.type === "confirmation_required")).toBe(true);
+      // Must NOT place an order without explicit "yes"
+      const orders = (
+        await built.app.inject({ method: "GET", url: "/api/orders", headers: { authorization: `Bearer ${token}` } })
+      ).json();
+      expect(orders.total).toBe(0);
+    } finally {
+      if (convId) await store.deleteOwned(userId, convId);
+    }
+  });
+
+  it("never repeats a successful add_to_cart mutation when the follow-up Gemini call hits 429 RATE_LIMITED", async () => {
+    const { token, userId } = await createEvalToken({
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = await built.prisma.dish.findFirst({
+      where: {
+        vegType: "veg",
+        NOT: { allergens: { has: "peanut" } },
+        restaurant: { is: { city: "Bengaluru", isOpen: true } },
+        price: { lte: 250 },
+      },
+      orderBy: { id: "asc" },
+    });
+    expect(dish).toBeTruthy();
+
+    let turnCall = 0;
+    const addThen429Provider: LLMProvider = {
+      name: "gemini",
+      model: "gemini-3.5-flash-lite",
+      async *streamTurn(): AsyncIterable<ProviderStreamChunk> {
+        turnCall += 1;
+        if (turnCall === 1) {
+          yield {
+            type: "tool_call",
+            call: { id: "add-1", name: "add_to_cart", args: { dish_id: dish!.id, quantity: 1 } },
+          };
+          yield { type: "done", finishReason: "STOP" };
+          return;
+        }
+        throw new AppError(429, "RATE_LIMITED", "AI rate limit or quota reached.");
+      },
+    };
+
+    const store = new ConversationStore(built.prisma);
+    const agent = new GenieAgent(built.prisma, addThen429Provider, store);
+    const events: AgentSseEvent[] = [];
+    for await (const ev of agent.runTurn({
+      userId,
+      bearerToken: token,
+      message: "Add one veg dish to my cart",
+      mcpUrl: `${baseUrl}/mcp`,
+    })) {
+      events.push(ev);
+    }
+
+    const addStarts = events.filter((e) => e.type === "tool_call_started" && e.tool_name === "add_to_cart");
+    expect(addStarts).toHaveLength(1);
+    expect(events.some((e) => e.type === "cart_updated")).toBe(true);
+    expect(events.some((e) => e.type === "error" && e.code === "RATE_LIMITED")).toBe(true);
+
+    const cart = (
+      await built.app.inject({ method: "GET", url: "/api/cart", headers: { authorization: `Bearer ${token}` } })
+    ).json();
+    expect(cart.item_count).toBe(1); // NEVER duplicated to 2!
+    const orders = (
+      await built.app.inject({ method: "GET", url: "/api/orders", headers: { authorization: `Bearer ${token}` } })
+    ).json();
+    expect(orders.total).toBe(0);
   });
 });

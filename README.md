@@ -6,7 +6,7 @@ Built for the **India AI Open Round 2 — Twiggy Genie AI Engineer Challenge**.
 
 [![Live App](https://img.shields.io/badge/Live%20App-Vercel-000000?logo=vercel)](https://twiggy-genie-chi-sage.vercel.app)
 [![Backend API](https://img.shields.io/badge/API%20%26%20MCP-Render-46E3B7?logo=render&logoColor=000)](https://twiggy-genie-api-qlj9.onrender.com/health)
-[![Tests](https://img.shields.io/badge/Automated%20Tests-74%2F74%20Passing-15803D)](#testing--verification)
+[![Tests](https://img.shields.io/badge/Automated%20Tests-77%2F77%20Passing-15803D)](#testing--verification)
 [![Intent Eval](https://img.shields.io/badge/Intent%20Eval-40%2F40%20Resumed-E85D04)](#intent-evaluation-results)
 [![MCP Tools](https://img.shields.io/badge/MCP%20Tools-8%2F8%20Verified-1C1917)](#mcp-tools-reference)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=fff)](#technology-stack)
@@ -94,7 +94,8 @@ Food-ordering assistants must do more than chat fluently: a single hallucinated 
 ### Implemented Bonus Features
 
 - [x] **Persistent PostgreSQL conversation history** (restores after refresh/restarts, strict per-user isolation; opaque Gemini thought signatures stored server-side only)
-- [x] **Group ordering** with **server-enforced** group diet mix, allergen exclusions, headcount, and total budget across REST, MCP, and Genie chat (plus explicit `DELETE /api/group-mode` reset)
+- [x] **Group ordering** with **server-enforced** group diet mix, allergen exclusions, headcount, and total budget across REST, MCP, and Genie chat (visible **`Group rules active` / `Reset group`** control in Live Cart; solo `"under ₹X"` queries no longer overwrite group budgets)
+- [x] **Gemini-independent cart preview & checkout** — Both the Live Cart **`Preview order to confirm`** button (direct `POST /api/orders/preview` + `reconfirm`/`placeOrder`) and preview-only chat requests (EN/HI/Hinglish fast path: **`view_cart` + `preview_order` only, `0` Gemini calls, `0` weather wait, `0` cart mutations**) stay functional even during AI `429 RATE_LIMITED` errors
 - [x] **IST time-aware recommendations** (Breakfast, Lunch, Evening snacks, Dinner, Late-night bites)
 - [x] **Weather-aware recommendations** using **Open-Meteo** with automatic **MET Norway (`api.met.no`)** fallback for cloud-IP `HTTP 429` resilience (30-min cache, attribution, never fabricates weather)
 - [x] **English, Hindi (Devanagari), and Hinglish** conversation support
@@ -152,7 +153,7 @@ twiggy-genie/
 │   └── src/                   # App, AuthContext, lib/api, components, tests
 ├── scripts/
 │   └── eval-intents.ts        # Reproducible 40-intent evaluation runner (npm run eval)
-├── tests/                     # 5 backend/DB/MCP/agent Vitest test suites (55 tests)
+├── tests/                     # 5 backend/DB/MCP/agent Vitest test suites (57 tests)
 ├── docs/
 │   ├── screenshots/           # 9 genuine production screenshots
 │   ├── diagrams/              # SVG architecture, ER, MCP flow & lifecycle diagrams
@@ -341,10 +342,10 @@ Every safety rule is enforced **in backend code** — never solely in the AI pro
 
 ## Testing & Verification
 
-### Automated Test Suites (`74/74` Passing)
+### Automated Test Suites (`77/77` Passing)
 
 ```bash
-npm run test:all        # 55 backend/DB/MCP/agent + 19 React frontend tests
+npm run test:all        # 57 backend/DB/MCP/agent + 20 React frontend tests
 npm run typecheck       # Backend TypeScript check
 npm --prefix web run typecheck
 npm run build           # Prisma generate + server build + frontend prod build

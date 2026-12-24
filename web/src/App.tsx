@@ -32,6 +32,7 @@ export function App() {
   const [cart, setCart] = useState<CartView | null>(null);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [contextualRecs, setContextualRecs] = useState<ContextualRecommendations | null>(null);
+  const [groupModeActive, setGroupModeActive] = useState(false);
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
@@ -105,6 +106,16 @@ export function App() {
     }
   }, [token]);
 
+  const refreshGroupMode = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await api.getGroupMode(token);
+      setGroupModeActive(Boolean(res.active));
+    } catch {
+      // ignore transient failure
+    }
+  }, [token]);
+
   useEffect(() => {
     if (!token) {
       setMessages([]);
@@ -113,6 +124,7 @@ export function App() {
       setCart(null);
       setOrders([]);
       setContextualRecs(null);
+      setGroupModeActive(false);
       return;
     }
     void Promise.all([
@@ -120,8 +132,9 @@ export function App() {
       refreshOrders(),
       refreshConversations(),
       refreshContextualRecs(),
+      refreshGroupMode(),
     ]);
-  }, [token, refreshCart, refreshOrders, refreshConversations, refreshContextualRecs]);
+  }, [token, refreshCart, refreshOrders, refreshConversations, refreshContextualRecs, refreshGroupMode]);
 
   useEffect(() => {
     if (token && user?.profile) {
@@ -352,9 +365,10 @@ export function App() {
         setStreaming(false);
         abortRef.current = null;
         void refreshConversations();
+        void refreshGroupMode();
       }
     },
-    [token, streaming, conversationId, refreshCart, refreshOrders, refreshConversations],
+    [token, streaming, conversationId, refreshCart, refreshOrders, refreshConversations, refreshGroupMode],
   );
 
   const handleNewChat = () => {
@@ -458,9 +472,173 @@ export function App() {
     }
   };
 
-  const handlePreviewOrderFromCart = () => {
+  const handleResetGroupMode = async () => {
+    if (!token) return;
+    setCartBusy(true);
+    try {
+      await api.resetGroupMode(token);
+      setGroupModeActive(false);
+      showToast("ok", "Group rules cleared. Account diet & allergen guardrails stay active.");
+    } catch (err) {
+      showToast("err", err instanceof ApiError ? err.message : "Could not reset group rules.");
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  // Direct deterministic cart preview — works independently of Gemini availability (0 LLM calls).
+  const handlePreviewOrderFromCart = async () => {
+    if (!token || cartBusy) return;
     setMobileCartOpen(false);
-    void handleSendMessage("Please preview my current cart order so I can confirm.");
+    setActiveView("chat");
+    setCartBusy(true);
+    msgSeqRef.current += 1;
+    const msgId = `direct-prev-${msgSeqRef.current}-${Date.now()}`;
+    const now = new Date().toISOString();
+
+    try {
+      const preview = await api.previewOrder(token);
+      const needsHv = Boolean(preview.requires_high_value_reconfirmation);
+      setMessages((prev) => [
+        ...prev.map((m) => ({ ...m, confirmationPrompt: undefined })),
+        {
+          id: msgId,
+          role: "assistant",
+          content: needsHv
+            ? `Here is your order preview for **${preview.restaurant.name}**. Because the total exceeds ₹${(preview.reconfirmation_threshold ?? 2000).toLocaleString("en-IN")}, two separate explicit confirmations are required.`
+            : `Here is your order preview for **${preview.restaurant.name}**. Review the items below and click **Yes, place order** to confirm.`,
+          timestamp: now,
+          toolTraces: [],
+          restaurants: [],
+          dishes: [],
+          preview,
+          confirmationPrompt: {
+            confirmation_id: preview.confirmation_id,
+            expires_at: preview.expires_at,
+            total: preview.total,
+            stage: "first",
+            threshold: preview.reconfirmation_threshold ?? 2000,
+            message: `Confirm preview for ₹${preview.total}`,
+            direct: true,
+          },
+        },
+      ]);
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : "PREVIEW_FAILED";
+      const msg = err instanceof Error ? err.message : "Could not preview your order.";
+      const groupHint = code.startsWith("GROUP_")
+        ? "\n\nI did not modify your cart. If this is no longer a group order, click **Reset group** in the cart panel — your account diet and allergen guardrails remain active."
+        : "";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: msgId,
+          role: "assistant",
+          content: `${msg}${groupHint}`,
+          timestamp: now,
+          toolTraces: [],
+          restaurants: [],
+          dishes: [],
+          error: { code, message: msg },
+        },
+      ]);
+      showToast("err", msg);
+      if (code.startsWith("GROUP_")) void refreshGroupMode();
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  // Handles confirmation buttons for both direct REST previews (zero Gemini dependency) and agent previews.
+  const handleConfirmAction = async (reply: string) => {
+    const lastPrompt = messages[messages.length - 1]?.confirmationPrompt;
+    const lastMsgId = messages[messages.length - 1]?.id;
+    if (!lastPrompt?.direct || !token || !lastMsgId) {
+      void handleSendMessage(reply);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    if (reply === "no") {
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === lastMsgId ? { ...m, confirmationPrompt: undefined } : m)),
+        {
+          id: `direct-cancel-${Date.now()}`,
+          role: "assistant",
+          content: "Got it — I have not placed the order. Your cart is still intact.",
+          timestamp: now,
+          toolTraces: [],
+          restaurants: [],
+          dishes: [],
+        },
+      ]);
+      return;
+    }
+
+    // Two-step explicit confirmation for high-value orders (> ₹2,000)
+    const threshold = lastPrompt.threshold ?? 2000;
+    if (lastPrompt.stage === "first" && lastPrompt.total > threshold) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === lastMsgId
+            ? {
+                ...m,
+                confirmationPrompt: {
+                  ...lastPrompt,
+                  stage: "second",
+                  message: `Total ₹${lastPrompt.total} exceeds ₹${threshold}. Confirm once more to place.`,
+                },
+              }
+            : m,
+        ),
+      );
+      return;
+    }
+
+    setCartBusy(true);
+    try {
+      if (lastPrompt.stage === "second") {
+        await api.reconfirmOrder(token, lastPrompt.confirmation_id);
+      }
+      const order = await api.placeOrder(token, {
+        confirmation_id: lastPrompt.confirmation_id,
+        idempotency_key: `ui-${lastPrompt.confirmation_id}`,
+      });
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === lastMsgId ? { ...m, confirmationPrompt: undefined } : m)),
+        {
+          id: `direct-placed-${Date.now()}`,
+          role: "assistant",
+          content: `Order **${order.order_number}** placed for **₹${order.total.toLocaleString("en-IN")}**.`,
+          timestamp: new Date().toISOString(),
+          toolTraces: [],
+          restaurants: [],
+          dishes: [],
+          placedOrder: order as unknown as Record<string, unknown>,
+        },
+      ]);
+      void refreshCart();
+      void refreshOrders();
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : "ORDER_FAILED";
+      const msg = err instanceof Error ? err.message : "Could not place order.";
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === lastMsgId ? { ...m, confirmationPrompt: undefined } : m)),
+        {
+          id: `direct-err-${Date.now()}`,
+          role: "assistant",
+          content: msg,
+          timestamp: new Date().toISOString(),
+          toolTraces: [],
+          restaurants: [],
+          dishes: [],
+          error: { code, message: msg },
+        },
+      ]);
+      showToast("err", msg);
+    } finally {
+      setCartBusy(false);
+    }
   };
 
   const handleTrackOrder = (orderId: string) => {
@@ -636,7 +814,7 @@ export function App() {
                 onInspectRestaurant={(r) =>
                   void handleSendMessage(`Show me the menu for ${r.name} (${r.id}).`)
                 }
-                onConfirmAction={(reply) => void handleSendMessage(reply)}
+                onConfirmAction={(reply) => void handleConfirmAction(reply)}
                 onTrackOrder={handleTrackOrder}
               />
               <div ref={scrollEndRef} />
@@ -658,11 +836,13 @@ export function App() {
             cart={cart}
             userDiet={user.profile?.diet}
             userAllergens={user.profile?.allergens}
+            groupModeActive={groupModeActive}
             busy={cartBusy}
             onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
             onRemoveItem={(id) => void handleRemoveItem(id)}
             onClearCart={() => void handleClearCart()}
-            onPreviewOrder={handlePreviewOrderFromCart}
+            onResetGroupMode={() => void handleResetGroupMode()}
+            onPreviewOrder={() => void handlePreviewOrderFromCart()}
           />
         </div>
       )}
@@ -679,11 +859,13 @@ export function App() {
               cart={cart}
               userDiet={user.profile?.diet}
               userAllergens={user.profile?.allergens}
+              groupModeActive={groupModeActive}
               busy={cartBusy}
               onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
               onRemoveItem={(id) => void handleRemoveItem(id)}
               onClearCart={() => void handleClearCart()}
-              onPreviewOrder={handlePreviewOrderFromCart}
+              onResetGroupMode={() => void handleResetGroupMode()}
+              onPreviewOrder={() => void handlePreviewOrderFromCart()}
               onCloseMobile={() => setMobileCartOpen(false)}
             />
           </div>

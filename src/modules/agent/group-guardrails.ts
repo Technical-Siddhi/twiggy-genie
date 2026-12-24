@@ -90,7 +90,12 @@ export function parseGroupConstraints(
     return null;
   }
   // If no new group cue at all and we already have active constraints, keep existing unchanged.
+  // Do NOT let solo discovery queries like "suggest something under ₹250" overwrite group maxBudget!
   if (!groupMatch && !hasDietCue && !hasGroupWord && existing) {
+    const explicitGroupBudget =
+      /\b(?:group|total|combined|everyone|all\s+of\s+us)\b/i.test(lower) &&
+      /\b(?:budget|under|within|max)\b/i.test(lower);
+    if (!explicitGroupBudget) return existing;
     const budgetOnly = message.match(/\b(?:under|within|budget(?:\s+of)?|max)\s*₹?\s*([\d,]+)\b/i);
     if (!budgetOnly) return existing;
     const nextBudget = Number(budgetOnly[1].replace(/,/g, ""));
