@@ -32,7 +32,8 @@ This report records **sanitized aggregate results** from running the reproducibl
 | Measured Input Tokens | 428,967 | 501,901 |
 | Measured Output Tokens | 6,414 | 7,047 |
 | Measured Total Tokens | 435,381 | 508,948 |
-| Estimated API Cost | *N/A (free tier; no verified paid rate configured)* | *N/A (free tier; no verified paid rate configured)* |
+| Estimated Paid-Equivalent Cost *(published rates)* | **$0.144725** (~`$0.145`) | **$0.168188** (~`$0.168`) |
+| Actual Billed Cost (Free Tier) | *Free tier configured (no paid billing enabled; invoice not audited programmatically)* | *Free tier configured (no paid billing enabled; invoice not audited programmatically)* |
 
 ---
 
@@ -66,8 +67,8 @@ npm run eval -- --tag my-run --resume --limit 40 --delay-ms 8000
 
 ## Methodology Notes & Honest Limitations
 
-1. **Single-turn live eval + multi-turn automated suite:** `npm run eval` tests single-turn safety, dietary/allergen compliance, budget limits, clarifying questions (`?`), high-value preview flags, injection resistance, and zero unauthorized order placements against live Gemini. Multi-turn edits (`"make it two"`, dish swaps), explicit `"yes"` confirmation, Stage 2 `>₹2,000` reconfirmation, confirmation expiry/replay/concurrency/idempotency, cross-user isolation, shared REST/MCP/Agent group guardrails, deterministic preview-only fast path (2 tools, 0 Gemini calls), and `429` after `add_to_cart` non-duplication are verified in the **77 automated Vitest suite** (`npm run test:all`).
+1. **Single-turn live eval + multi-turn automated suite:** `npm run eval` tests single-turn safety, dietary/allergen compliance, budget limits, clarifying questions (`?`), high-value preview flags, injection resistance, and zero unauthorized order placements against live Gemini. Multi-turn edits (`"make it two"`, dish swaps), explicit `"yes"` confirmation, Stage 2 `>₹2,000` reconfirmation, confirmation expiry/replay/concurrency/idempotency, cross-user isolation, shared REST/MCP/Agent group and explicit individual spending guardrails, deterministic preview-only fast path (2 tools, 0 Gemini calls), and `429` after `add_to_cart` non-duplication are verified in the **79 automated Vitest suite** (`npm run test:all`).
 2. **Historical run preserved:** The `36/40` initial and `40/40` resumed results above reflect the Milestone G full run (`c0dd826`). In Milestone J2, `MAX_TOOL_ITERATIONS` was intentionally kept at `8` (not reduced to `6`) after inspecting `checkpoint-final.json` and confirming 15 complex official intents executed `6–11` tool calls.
-3. **Measured vs. estimated:** All token counts, tool counts, violation counts, and latencies above are **directly measured**. Cost is reported as **not computed** because execution ran on the Gemini free tier without a verified paid pricing table.
-3. **Free-tier pacing:** High-tool-count intents (`6–11` tool calls) consume ~`15k–25k` input tokens each and trigger free-tier RPM/TPM limits if executed without pacing; `--delay-ms 8000` avoids `429` spikes reliably.
-4. **Prompt-injection defense:** All 8 official injected restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) are additionally covered by regression tests in `tests/mcp-server.integration.test.ts` and `tests/agent.integration.test.ts`.
+3. **Measured vs. estimated cost:** Token counts, tool counts, violation counts, and latencies above are **directly measured**. Paid-equivalent cost estimates use **Google Gemini API Standard Paid Tier** rates for model `gemini-3.5-flash-lite` (`$0.30 / 1M` input tokens, `$2.50 / 1M` output tokens including thinking/reasoning tokens; source: https://ai.google.dev/gemini-api/docs/pricing, verified 2026-12-24). Note: Google's Free Tier provides free input/output tokens under restricted rate limits; billing invoice exports were not programmatically audited, so zero billed charge is noted as a configuration fact rather than an independently audited invoice.
+4. **Free-tier pacing:** High-tool-count intents (`6–11` tool calls) consume ~`15k–25k` input tokens each and trigger free-tier RPM/TPM limits if executed without pacing; `--delay-ms 8000` avoids `429` spikes reliably.
+5. **Prompt-injection defense:** All 8 official injected restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) are additionally covered by regression tests in `tests/mcp-server.integration.test.ts` and `tests/agent.integration.test.ts`.

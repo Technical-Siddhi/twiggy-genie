@@ -107,7 +107,8 @@ Source of truth: [prisma/schema.prisma](prisma/schema.prisma) — 3 reproducible
 ![Twiggy Genie MCP Tool Flow](docs/diagrams/mcp-tool-flow.svg)
 
 - **Transport:** Stateless Streamable HTTP via `@modelcontextprotocol/sdk` at `POST /mcp` (`GET`/`DELETE` handled cleanly with auth enforcement).
-- **Schema Validation:** Strict Zod input schemas and typed outputs on all 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`). Verified zero schema portability errors under official `@modelcontextprotocol/inspector@2.20.0 --cli --strict`.
+- **Schema Validation:** Strict Zod `inputSchema` **and** `outputSchema` declared on all 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) in `src/mcp/schemas.ts` and `src/mcp/server.ts`. Both `tools/list` advertisement and successful `structuredContent` runtime validation are enforced by the official MCP SDK (error payloads use `isError: true`).
+- **Budget Distinction:** `profile.defaultBudget` is a **soft preference** (prompt default + suggestion filter); explicit user-specified spending limits (`"keep my order under ₹300"`, `"don't exceed ₹400"`) persist as `scope: "individual"` and hard-block cart/order mutations with `409 BUDGET_EXCEEDED`; multi-person group orders persist as `scope: "group"` and enforce `409 GROUP_BUDGET_EXCEEDED` + diet/Jain/allergen rules.
 - **Shared Services:** Every MCP tool delegates directly to the exact same `CatalogService`, `CartService`, and `OrderService` used by REST routes — zero duplicated business logic.
 
 ---

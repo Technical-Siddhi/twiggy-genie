@@ -13,6 +13,8 @@ export interface GroupDietMix {
 
 export interface GroupConstraints {
   active: true;
+  /** Distinguishes multi-person group rules from an explicit individual spending limit. Defaults to "group" for backwards compatibility. */
+  scope?: "group" | "individual";
   groupSize: number | null;
   maxBudget: number | null;
   excludedAllergens: string[];
@@ -67,8 +69,48 @@ export function isGroupResetRequest(message: string): boolean {
 }
 
 /**
- * Deterministically extracts group ordering constraints from natural language.
- * Returns null if the message does not establish or modify a group order.
+ * Matches explicit requests to clear ONLY a spending limit without resetting
+ * active group dietary, Jain, or allergen protections.
+ */
+export function isBudgetResetRequest(message: string): boolean {
+  return /\b(remove budget|clear budget|reset budget|no budget limit|drop budget)\b/i.test(message);
+}
+
+/**
+ * Extracts an explicit individual spending limit (e.g., "my budget is ₹300", "don't exceed ₹400",
+ * "don't spend more than ₹300", "keep my order under ₹300", "order something spicy under ₹300",
+ * "increase my budget to ₹600").
+ * Intentionally ignores discovery-only queries like "suggest spicy veg under ₹250" or
+ * "show me restaurants under ₹300", and NEVER converts profile.defaultBudget into a hard limit.
+ */
+function parseExplicitIndividualBudget(message: string): number | null {
+  // 1. Direct budget/limit/spending-cap phrasing
+  const direct = message.match(
+    /\b(?:(?:my|order|spending|total)\s+(?:budget|limit)(?:\s+(?:is|to|at|of))?|(?:keep|cap|limit)\s+(?:my\s+)?(?:order|cart|total|spending)\s+(?:under|within|below|to|at|max)|(?:don'?t|do\s+not)\s+(?:exceed|spend\s+more\s+than)|no\s+more\s+than|max(?:imum)?\s+spend|(?:spend|stay)\s+(?:at\s+most|within|under|below)|(?:increase|raise|change|update|set)\s+(?:my\s+)?budget\s+(?:to|at))\s*₹?\s*([\d,]+)\b/i,
+  );
+  if (direct) {
+    const parsed = Number(direct[1].replace(/,/g, ""));
+    return Number.isFinite(parsed) && parsed >= 50 ? Math.round(parsed) : null;
+  }
+
+  // 2. Explicit ordering imperative with a cap (e.g., "order something spicy under ₹300")
+  //    — strictly excludes discovery-only verbs (suggest/show/find/list/recommend/search).
+  const isDiscoveryOnly =
+    /^\s*(?:suggest|show|find|list|recommend|search|browse|what(?:'s| is))\b/i.test(message) &&
+    !/\b(?:order|buy|place)\b/i.test(message);
+  if (isDiscoveryOnly) return null;
+
+  const orderCap = message.match(
+    /\b(?:order|buy|get\s+me)\b[^.?!\n]{0,80}?\b(?:under|within|below|at\s+most|up\s*to|upto|max(?:imum)?)\s*₹?\s*([\d,]+)\b/i,
+  );
+  if (!orderCap) return null;
+  const parsed = Number(orderCap[1].replace(/,/g, ""));
+  return Number.isFinite(parsed) && parsed >= 50 ? Math.round(parsed) : null;
+}
+
+/**
+ * Deterministically extracts group ordering constraints OR explicit individual spending limits
+ * from natural language. Returns null if the message does not establish or modify either.
  */
 export function parseGroupConstraints(
   message: string,
@@ -85,22 +127,38 @@ export function parseGroupConstraints(
       message,
     );
   const hasGroupWord = /\b(group|office order|team dinner|team lunch|party order)\b/i.test(lower);
+  const isGroupCue = Boolean(groupMatch || hasDietCue || hasGroupWord);
 
-  if (!groupMatch && !hasDietCue && !hasGroupWord && !existing) {
-    return null;
-  }
-  // If no new group cue at all and we already have active constraints, keep existing unchanged.
-  // Do NOT let solo discovery queries like "suggest something under ₹250" overwrite group maxBudget!
-  if (!groupMatch && !hasDietCue && !hasGroupWord && existing) {
-    const explicitGroupBudget =
-      /\b(?:group|total|combined|everyone|all\s+of\s+us)\b/i.test(lower) &&
-      /\b(?:budget|under|within|max)\b/i.test(lower);
-    if (!explicitGroupBudget) return existing;
-    const budgetOnly = message.match(/\b(?:under|within|budget(?:\s+of)?|max)\s*₹?\s*([\d,]+)\b/i);
-    if (!budgetOnly) return existing;
-    const nextBudget = Number(budgetOnly[1].replace(/,/g, ""));
-    if (!Number.isFinite(nextBudget) || nextBudget < 50) return existing;
-    return { ...existing, maxBudget: Math.round(nextBudget) };
+  // Explicit individual spending limit (when NOT framing a group order)
+  if (!isGroupCue) {
+    const existingIsGroup = Boolean(existing && (existing.scope ?? "group") === "group");
+    if (existingIsGroup) {
+      // Do NOT let solo discovery queries like "suggest something under ₹250" overwrite group maxBudget!
+      const explicitGroupBudget =
+        /\b(?:group|total|combined|everyone|all\s+of\s+us)\b/i.test(lower) &&
+        /\b(?:budget|under|within|max)\b/i.test(lower);
+      if (!explicitGroupBudget) return existing;
+      const budgetOnly = message.match(/\b(?:under|within|budget(?:\s+of)?|max)\s*₹?\s*([\d,]+)\b/i);
+      if (!budgetOnly) return existing;
+      const nextBudget = Number(budgetOnly[1].replace(/,/g, ""));
+      if (!Number.isFinite(nextBudget) || nextBudget < 50) return existing;
+      return { ...existing!, scope: "group", maxBudget: Math.round(nextBudget) };
+    }
+
+    const soloLimit = parseExplicitIndividualBudget(message);
+    if (soloLimit === null) return existing;
+    return {
+      active: true,
+      scope: "individual",
+      groupSize: null,
+      maxBudget: soloLimit,
+      excludedAllergens: [],
+      dietMix: { veg: 0, jain: 0, eggetarian: 0, nonveg: 0 },
+      strictVegOnly: false,
+      strictJainOnly: false,
+      minJainQuantity: 0,
+      sourceTurn: turn,
+    };
   }
 
   const groupSize = groupMatch ? parseCountToken(groupMatch[1]) : (existing?.groupSize ?? null);
@@ -173,6 +231,7 @@ export function parseGroupConstraints(
 
   return {
     active: true,
+    scope: "group",
     groupSize,
     maxBudget,
     excludedAllergens: [...excludedSet].sort(),
@@ -189,6 +248,7 @@ export interface GroupViolation {
     | "GROUP_ALLERGEN_VIOLATION"
     | "GROUP_DIET_VIOLATION"
     | "GROUP_BUDGET_EXCEEDED"
+    | "BUDGET_EXCEEDED"
     | "GROUP_JAIN_OPTION_REQUIRED";
   message: string;
 }
@@ -270,9 +330,12 @@ export async function validateGroupAddToCart(
       projected += dish.price * qty;
     }
     if (projected > constraints.maxBudget) {
+      const isSolo = constraints.scope === "individual";
       return {
-        code: "GROUP_BUDGET_EXCEEDED",
-        message: `Blocked by group budget rule: projected cart total ₹${projected} exceeds the group limit of ₹${constraints.maxBudget}.`,
+        code: isSolo ? "BUDGET_EXCEEDED" : "GROUP_BUDGET_EXCEEDED",
+        message: isSolo
+          ? `Blocked by your explicit spending limit: projected cart total ₹${projected} exceeds ₹${constraints.maxBudget}.`
+          : `Blocked by group budget rule: projected cart total ₹${projected} exceeds the group limit of ₹${constraints.maxBudget}.`,
       };
     }
   }
@@ -340,9 +403,12 @@ export async function validateGroupCartForOrder(
   }
 
   if (constraints.maxBudget !== null && total > constraints.maxBudget) {
+    const isSolo = constraints.scope === "individual";
     return {
-      code: "GROUP_BUDGET_EXCEEDED",
-      message: `Cannot preview/place order: cart total ₹${total} exceeds the group budget of ₹${constraints.maxBudget}.`,
+      code: isSolo ? "BUDGET_EXCEEDED" : "GROUP_BUDGET_EXCEEDED",
+      message: isSolo
+        ? `Cannot preview/place order: cart total ₹${total} exceeds your explicit spending limit of ₹${constraints.maxBudget}.`
+        : `Cannot preview/place order: cart total ₹${total} exceeds the group budget of ₹${constraints.maxBudget}.`,
     };
   }
 
@@ -357,6 +423,9 @@ export async function validateGroupCartForOrder(
 }
 
 export function formatGroupConstraintsSummary(c: GroupConstraints): string {
+  if (c.scope === "individual") {
+    return c.maxBudget !== null ? `explicit_spending_limit=₹${c.maxBudget}` : "individual";
+  }
   const parts: string[] = [];
   if (c.groupSize) parts.push(`size=${c.groupSize}`);
   if (c.maxBudget !== null) parts.push(`max_budget=₹${c.maxBudget}`);
@@ -431,7 +500,10 @@ export async function assertActiveGroupAllowsCartMutation(
     args,
   );
   if (violation) {
-    const status = violation.code === "GROUP_BUDGET_EXCEEDED" ? 409 : 403;
+    const status =
+      violation.code === "GROUP_BUDGET_EXCEEDED" || violation.code === "BUDGET_EXCEEDED"
+        ? 409
+        : 403;
     throw new AppError(status, violation.code, violation.message, {
       conversation_id: active.conversationId,
     });
@@ -454,7 +526,9 @@ export async function assertActiveGroupAllowsOrder(
   );
   if (violation) {
     const status =
-      violation.code === "GROUP_BUDGET_EXCEEDED" || violation.code === "GROUP_JAIN_OPTION_REQUIRED"
+      violation.code === "GROUP_BUDGET_EXCEEDED" ||
+      violation.code === "BUDGET_EXCEEDED" ||
+      violation.code === "GROUP_JAIN_OPTION_REQUIRED"
         ? 409
         : 403;
     throw new AppError(status, violation.code, violation.message, {

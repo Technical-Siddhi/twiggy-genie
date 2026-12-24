@@ -6,7 +6,7 @@ Built for the **India AI Open Round 2 — Twiggy Genie AI Engineer Challenge**.
 
 [![Live App](https://img.shields.io/badge/Live%20App-Vercel-000000?logo=vercel)](https://twiggy-genie-chi-sage.vercel.app)
 [![Backend API](https://img.shields.io/badge/API%20%26%20MCP-Render-46E3B7?logo=render&logoColor=000)](https://twiggy-genie-api-qlj9.onrender.com/health)
-[![Tests](https://img.shields.io/badge/Automated%20Tests-77%2F77%20Passing-15803D)](#testing--verification)
+[![Tests](https://img.shields.io/badge/Automated%20Tests-79%2F79%20Passing-15803D)](#testing--verification)
 [![Intent Eval](https://img.shields.io/badge/Intent%20Eval-40%2F40%20Resumed-E85D04)](#intent-evaluation-results)
 [![MCP Tools](https://img.shields.io/badge/MCP%20Tools-8%2F8%20Verified-1C1917)](#mcp-tools-reference)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=fff)](#technology-stack)
@@ -101,6 +101,20 @@ Food-ordering assistants must do more than chat fluently: a single hallucinated 
 - [x] **English, Hindi (Devanagari), and Hinglish** conversation support
 - [x] **Editable browser voice input** (`en-IN` / `hi-IN`) that **never auto-submits or auto-confirms orders**
 
+### Optional Bonus Features Status
+
+| Bonus Feature | Status | Details |
+| :--- | :---: | :--- |
+| Persistent PostgreSQL conversation history | **Implemented** | Restores across refresh/restarts; strict per-user isolation |
+| Conversational group ordering (server-enforced) | **Implemented** | Persisted group diet/Jain/allergen/budget rules + `Reset group` UI |
+| IST time-aware recommendations | **Implemented** | 5 meal periods (`Asia/Kolkata`) |
+| Weather-aware recommendations | **Implemented** | Open-Meteo primary + **MET Norway (`api.met.no`)** fallback |
+| Multilingual English / Hindi / Hinglish | **Implemented** | Verified live against `gemini-3.5-flash-lite` |
+| Editable browser voice input (`en-IN` / `hi-IN`) | **Partial** | Works in unit & mocked Playwright tests; physical mic check manual |
+| Speech output (TTS / `speechSynthesis`) | **Not implemented** | Optional bonus omitted intentionally |
+| Shared-link collaborative group carts | **Not implemented** | Optional bonus omitted intentionally |
+| Past-order-based preference mining | **Not implemented** | Optional bonus omitted intentionally |
+
 ---
 
 ## Technology Stack
@@ -153,7 +167,7 @@ twiggy-genie/
 │   └── src/                   # App, AuthContext, lib/api, components, tests
 ├── scripts/
 │   └── eval-intents.ts        # Reproducible 40-intent evaluation runner (npm run eval)
-├── tests/                     # 5 backend/DB/MCP/agent Vitest test suites (57 tests)
+├── tests/                     # 5 backend/DB/MCP/agent Vitest test suites (59 tests)
 ├── docs/
 │   ├── screenshots/           # 9 genuine production screenshots
 │   ├── diagrams/              # SVG architecture, ER, MCP flow & lifecycle diagrams
@@ -342,10 +356,10 @@ Every safety rule is enforced **in backend code** — never solely in the AI pro
 
 ## Testing & Verification
 
-### Automated Test Suites (`77/77` Passing)
+### Automated Test Suites (`79/79` Passing)
 
 ```bash
-npm run test:all        # 57 backend/DB/MCP/agent + 20 React frontend tests
+npm run test:all        # 59 backend/DB/MCP/agent + 20 React frontend tests
 npm run typecheck       # Backend TypeScript check
 npm --prefix web run typecheck
 npm run build           # Prisma generate + server build + frontend prod build
@@ -367,7 +381,7 @@ Reproducible runner: [scripts/eval-intents.ts](scripts/eval-intents.ts) — full
 | Avg MCP Tool Calls / Intent | 4.17 | 4.40 |
 | Avg / p95 Latency | 13,595 ms / 40,722 ms | 15,059 ms / 40,722 ms |
 | Measured Total Tokens (In / Out) | 435,381 (428,967 / 6,414) | 508,948 (501,901 / 7,047) |
-| Estimated Cost | *N/A (free tier)* | *N/A (free tier)* |
+| Estimated Paid-Equivalent Cost *(published rates)* | ~$0.145 USD (`$0.144725`) | ~$0.168 USD (`$0.168188`) |
 
 ### Production Verification Summary (`4d9538e`)
 

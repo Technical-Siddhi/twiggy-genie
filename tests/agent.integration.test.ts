@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp, type BuiltApp } from "../src/app.js";
 import { classifyConfirmationReply } from "../src/modules/agent/confirmation.js";
@@ -15,6 +17,7 @@ import {
   getTimeContext,
 } from "../src/modules/agent/context.js";
 import {
+  isBudgetResetRequest,
   isGroupResetRequest,
   parseGroupConstraints,
 } from "../src/modules/agent/group-guardrails.js";
@@ -1401,5 +1404,229 @@ describe.skipIf(!hasDb)("Milestone 6 — Genie AI Agent (MockProvider + Real /mc
       await built.app.inject({ method: "GET", url: "/api/orders", headers: { authorization: `Bearer ${token}` } })
     ).json();
     expect(orders.total).toBe(0);
+  });
+
+  it("enforces explicit individual spending limit (distinct from soft defaultBudget) across add, qty update, swap, preview & legitimate update", async () => {
+    const { token, userId } = await createEvalToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 200, // Soft default profile budget — MUST NOT hard-block an intentional >₹200 order!
+    });
+
+    const dish = await built.prisma.dish.findFirst({
+      where: {
+        vegType: "veg",
+        restaurant: { is: { city: "Bengaluru", isOpen: true } },
+        price: { gte: 210, lte: 290 },
+      },
+      orderBy: { id: "asc" },
+    });
+    expect(dish).toBeTruthy();
+
+    // Also locate a pricier dish (> ₹300) at the same restaurant for swap-budget check
+    const pricierDish = await built.prisma.dish.findFirst({
+      where: {
+        restaurantId: dish!.restaurantId,
+        id: { not: dish!.id },
+        vegType: "veg",
+        price: { gt: 300 },
+      },
+      orderBy: { price: "desc" },
+    });
+
+    // 1. Soft profile defaultBudget (₹200) does NOT block an intentional ₹210–₹290 cart addition
+    const softAdd = await built.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { dish_id: dish!.id, quantity: 1 },
+    });
+    expect(softAdd.statusCode).toBe(201);
+    await built.app.inject({ method: "DELETE", url: "/api/cart", headers: { authorization: `Bearer ${token}` } });
+
+    // 2. Unit check: discovery-only price filters do NOT create a hard limit,
+    //    while explicit ordering/spending caps DO create a hard individual limit.
+    expect(parseGroupConstraints("Suggest spicy veg under ₹250", 1, null)).toBeNull();
+    expect(parseGroupConstraints("Show me veg dishes under ₹250", 1, null)).toBeNull();
+    expect(parseGroupConstraints("Find restaurants under ₹300", 1, null)).toBeNull();
+
+    const orderCap = parseGroupConstraints("Order something spicy under ₹300", 1, null);
+    expect(orderCap?.scope).toBe("individual");
+    expect(orderCap?.maxBudget).toBe(300);
+
+    const dontSpendCap = parseGroupConstraints("don't spend more than ₹300", 1, null);
+    expect(dontSpendCap?.scope).toBe("individual");
+    expect(dontSpendCap?.maxBudget).toBe(300);
+
+    // 3. Explicit individual spending limit persists and blocks add/qty/swap/preview/place with BUDGET_EXCEEDED
+    const soloLimit = parseGroupConstraints("Keep my order under ₹300", 1, null);
+    expect(soloLimit?.scope).toBe("individual");
+    expect(soloLimit?.maxBudget).toBe(300);
+
+    const store = new ConversationStore(built.prisma);
+    const conv = await store.getOrCreate(userId);
+    const otherConv = await store.getOrCreate(userId);
+    try {
+      conv.groupConstraints = soloLimit;
+      await store.saveMetadata(conv);
+
+      // Switching to a fresh conversation MUST NOT bypass active explicit spending limit
+      const bypassFromOther = await built.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { dish_id: dish!.id, quantity: 2 },
+      });
+      expect(bypassFromOther.statusCode).toBe(409);
+      expect(bypassFromOther.json().error.code).toBe("BUDGET_EXCEEDED");
+
+      // Adding qty 1 within ₹300 succeeds
+      const okAdd = await built.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { dish_id: dish!.id, quantity: 1 },
+      });
+      expect(okAdd.statusCode).toBe(201);
+      const itemId = okAdd.json().items[0].item_id as string;
+
+      // Updating qty to 2 via PATCH exceeds ₹300 -> 409 BUDGET_EXCEEDED
+      const overPatch = await built.app.inject({
+        method: "PATCH",
+        url: `/api/cart/items/${itemId}`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { quantity: 2 },
+      });
+      expect(overPatch.statusCode).toBe(409);
+      expect(overPatch.json().error.code).toBe("BUDGET_EXCEEDED");
+
+      // Previewing within ₹300 succeeds and yields a confirmation_id
+      const okPreview = await built.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { delivery_address: "MG Road, Bengaluru" },
+      });
+      expect(okPreview.statusCode).toBe(201);
+      const staleConfId = okPreview.json().confirmation_id as string;
+
+      // Swapping via MCP add_to_cart(remove_dish_id) to a forbidden (nonveg) OR over-budget dish
+      // MUST fail transactionally and preserve the original cart item!
+      const client = new Client({ name: "budget-swap-test", version: "1.0.0" });
+      const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      });
+      await client.connect(transport);
+      try {
+        const dietSwap = await client.callTool({
+          name: "add_to_cart",
+          arguments: { dish_id: nonVegDish, quantity: 1, remove_dish_id: dish!.id },
+        });
+        expect(dietSwap.isError).toBe(true);
+        const dietErr = JSON.parse(
+          ((dietSwap.content as Array<{ text?: string }>)[0]?.text ?? "{}"),
+        ) as { error?: { code?: string } };
+        expect(dietErr.error?.code).toBe("DIET_VIOLATION");
+
+        if (pricierDish) {
+          const swapRes = await client.callTool({
+            name: "add_to_cart",
+            arguments: { dish_id: pricierDish.id, quantity: 1, remove_dish_id: dish!.id },
+          });
+          expect(swapRes.isError).toBe(true);
+          const swapErr = JSON.parse(
+            ((swapRes.content as Array<{ text?: string }>)[0]?.text ?? "{}"),
+          ) as { error?: { code?: string } };
+          expect(swapErr.error?.code).toBe("BUDGET_EXCEEDED");
+        }
+      } finally {
+        await client.close();
+      }
+      const afterSwap = await built.app.inject({
+        method: "GET",
+        url: "/api/cart",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(afterSwap.json().items.map((i: { dish_id: string }) => i.dish_id)).toEqual([dish!.id]);
+
+      // Lowering explicit limit below current cart total blocks BOTH preview and place_order (even with prior confirmation_id)
+      const tighterLimit = parseGroupConstraints("Set my budget to ₹150", 2, soloLimit);
+      expect(tighterLimit?.maxBudget).toBe(150);
+      conv.groupConstraints = tighterLimit;
+      await store.saveMetadata(conv);
+
+      const overPreview = await built.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { delivery_address: "MG Road, Bengaluru" },
+      });
+      expect(overPreview.statusCode).toBe(409);
+      expect(overPreview.json().error.code).toBe("BUDGET_EXCEEDED");
+
+      const overPlace = await built.app.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { confirmation_id: staleConfId, idempotency_key: "solo-budget-stale-test-1" },
+      });
+      expect(overPlace.statusCode).toBe(409);
+      expect(overPlace.json().error.code).toBe("BUDGET_EXCEEDED");
+
+      // Legitimately updating limit to ₹900 unlocks qty 2 and preview cleanly
+      const updatedLimit = parseGroupConstraints("Increase my budget to ₹900", 3, tighterLimit);
+      expect(updatedLimit?.scope).toBe("individual");
+      expect(updatedLimit?.maxBudget).toBe(900);
+      conv.groupConstraints = updatedLimit;
+      await store.saveMetadata(conv);
+
+      const allowedPatch = await built.app.inject({
+        method: "PATCH",
+        url: `/api/cart/items/${itemId}`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: { quantity: 2 },
+      });
+      expect(allowedPatch.statusCode).toBe(200);
+
+      const allowedPreview = await built.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { delivery_address: "MG Road, Bengaluru" },
+      });
+      expect(allowedPreview.statusCode).toBe(201);
+
+      // Explicit budget reset MUST clear budget WITHOUT matching full group reset
+      expect(isBudgetResetRequest("remove budget limit")).toBe(true);
+      expect(isGroupResetRequest("remove budget limit")).toBe(false);
+
+      // Clearing budget inside a GROUP conversation clears maxBudget ONLY while preserving diet & allergen rules
+      conv.groupConstraints = {
+        active: true,
+        scope: "group",
+        groupSize: 2,
+        maxBudget: 500,
+        excludedAllergens: ["peanut"],
+        dietMix: { veg: 2, jain: 0, eggetarian: 0, nonveg: 0 },
+        strictVegOnly: true,
+        strictJainOnly: false,
+        minJainQuantity: 0,
+        sourceTurn: 4,
+      };
+      await store.saveMetadata(conv);
+      mock.enqueueText("Removed the group budget limit while keeping vegetarian and peanut-free rules.");
+      await chatTurn(token, "remove budget limit", conv.id);
+      const reloaded = await store.getOrCreate(userId, conv.id);
+      expect(reloaded.groupConstraints?.scope).toBe("group");
+      expect(reloaded.groupConstraints?.maxBudget).toBeNull();
+      expect(reloaded.groupConstraints?.strictVegOnly).toBe(true);
+      expect(reloaded.groupConstraints?.excludedAllergens).toEqual(["peanut"]);
+    } finally {
+      await store.deleteOwned(userId, conv.id);
+      if (otherConv.id !== conv.id) {
+        await store.deleteOwned(userId, otherConv.id);
+      }
+    }
   });
 });

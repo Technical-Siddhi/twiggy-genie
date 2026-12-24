@@ -56,6 +56,18 @@ interface IntentEvalRecord {
   executed_at: string;
 }
 
+const VERIFIED_PRICING_BY_MODEL: Record<
+  string,
+  { inputUsdPerM: number; outputUsdPerM: number; source: string }
+> = {
+  "gemini-3.5-flash-lite": {
+    inputUsdPerM: 0.3,
+    outputUsdPerM: 2.5,
+    source:
+      "Google Gemini API Standard Paid Tier (https://ai.google.dev/gemini-api/docs/pricing; $0.30/1M input, $2.50/1M output incl. thinking tokens; verified 2026-12-24)",
+  },
+};
+
 function parseArgs(argv: string[]) {
   const get = (flag: string) => {
     const i = argv.indexOf(flag);
@@ -119,15 +131,26 @@ function summarize(
   const totalOutput = sum(results.map((r) => r.output_tokens));
   const totalTokens = sum(results.map((r) => r.total_tokens));
 
+  const verifiedRate = VERIFIED_PRICING_BY_MODEL[model];
+  const effectiveInputRate = inputPerMUsd ?? verifiedRate?.inputUsdPerM ?? null;
+  const effectiveOutputRate = outputPerMUsd ?? verifiedRate?.outputUsdPerM ?? null;
+
   const estimatedCostUsd =
-    inputPerMUsd !== null && outputPerMUsd !== null
+    effectiveInputRate !== null && effectiveOutputRate !== null
       ? Number(
           (
-            (totalInput / 1_000_000) * inputPerMUsd +
-            (totalOutput / 1_000_000) * outputPerMUsd
+            (totalInput / 1_000_000) * effectiveInputRate +
+            (totalOutput / 1_000_000) * effectiveOutputRate
           ).toFixed(6),
         )
       : null;
+
+  const pricingBasis =
+    inputPerMUsd !== null && outputPerMUsd !== null
+      ? `User-supplied $${inputPerMUsd}/1M in, $${outputPerMUsd}/1M out`
+      : verifiedRate
+        ? verifiedRate.source
+        : "Not computed (no verified pricing configured for this model)";
 
   return {
     tag,
@@ -154,11 +177,10 @@ function summarize(
       total_tokens: totalTokens,
     },
     estimated: {
-      cost_usd: estimatedCostUsd,
-      pricing_basis:
-        inputPerMUsd !== null && outputPerMUsd !== null
-          ? `User-supplied $${inputPerMUsd}/1M in, $${outputPerMUsd}/1M out`
-          : "Not computed (verified paid pricing rate not provided; run on free tier)",
+      paid_equivalent_cost_usd: estimatedCostUsd,
+      actual_billed_cost_note:
+        "Executed on Google AI Studio Free Tier (no paid billing enabled). Billing invoice export was not programmatically audited.",
+      pricing_basis: pricingBasis,
     },
     failures: results
       .filter((r) => r.status !== "PASS")

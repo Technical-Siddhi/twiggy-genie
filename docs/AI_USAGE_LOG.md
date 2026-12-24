@@ -16,7 +16,7 @@ All commit hashes, counts, and bugs below match the actual Git history and test 
 
 ---
 
-## 2. Verified Git Checkpoints (14 Commits on `main`)
+## 2. Verified Git Checkpoints (15 Commits on `main`)
 
 | # | Commit | Date | Milestone & Key Outcome |
 | :---: | :--- | :--- | :--- |
@@ -33,7 +33,8 @@ All commit hashes, counts, and bugs below match the actual Git history and test 
 | 11 | `49dc8a7` | 2026-12-24 | **Vercel Frontend Readiness** — Added `web/vercel.json` SPA rewrites, cold-start error messaging without retrying non-idempotent mutations, JWT preservation on transient `502`/`503`/`504`. |
 | 12 | `4d9538e` | 2026-12-24 | **Production SSE CORS, Weather Fallback & Mobile Fixes** — Fixed Fastify `reply.hijack()` dropping `@fastify/cors` headers on `/api/chat` and `/api/orders/:id/events`, added MET Norway fallback for Open-Meteo `HTTP 429`, fixed `360×800` clipping & placeholder truncation. |
 | 13 | `63c72bb` | 2026-12-24 | **Final Documentation & Evidence** — Root `README.md`, `ARCHITECTURE.md`, `docs/AI_USAGE_LOG.md`, 9 curated production screenshots, `.env.example` polish; verified live public GitHub rendering. |
-| 14 | *(pending)* | 2026-12-24 | **Order Preview & Rate-Limit Resilience** — Diagnosed real manual bug (stale group rule + solo `"under ₹250"` overwriting `maxBudget` → 8-call panic loop + `add_to_cart(replace_cart=true)` attempt + `429`). Added deterministic EN/HI/Hinglish 2-tool preview fast path (`0` Gemini calls, weather skipped), wired Cart Preview/Confirm button directly to Commerce API, added `Group rules active` / `Reset group` UI, preserved `MAX_TOOL_ITERATIONS = 8`, expanded tests to `77/77`. |
+| 14 | `ac0a6c5` | 2026-12-24 | **Order Preview & Rate-Limit Resilience** — Diagnosed real manual bug (stale group rule + solo `"under ₹250"` overwriting `maxBudget` → 8-call panic loop + `add_to_cart(replace_cart=true)` attempt + `429`). Added deterministic EN/HI/Hinglish 2-tool preview fast path (`0` Gemini calls, weather skipped), wired Cart Preview/Confirm button directly to Commerce API, added `Group rules active` / `Reset group` UI, preserved `MAX_TOOL_ITERATIONS = 8`, expanded tests to `77/77`. |
+| 15 | *(pending)* | 2026-12-24 | **Mandatory Compliance Fixes (K1)** — Declared strict Zod `outputSchema` on all 8 MCP tools in `tools/list`, distinguished soft `defaultBudget` vs. explicit individual `BUDGET_EXCEEDED` vs. `GROUP_BUDGET_EXCEEDED`, added verified paid-equivalent Gemini cost estimates to `eval-intents.ts`/`EVAL_REPORT.md`, corrected doc nits, expanded tests to `79/79`. |
 
 ---
 

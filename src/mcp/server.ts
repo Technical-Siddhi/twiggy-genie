@@ -11,11 +11,18 @@ import { sanitizeCatalogDescription } from "./sanitize.js";
 import {
   AddToCartInputShape,
   CancelOrderInputShape,
+  CancelOrderOutputShape,
+  CartOutputShape,
   GetMenuInputShape,
+  GetMenuOutputShape,
   PlaceOrderInputShape,
+  PlaceOrderOutputShape,
   PreviewOrderInputShape,
+  PreviewOrderOutputShape,
   SearchRestaurantsInputShape,
+  SearchRestaurantsOutputShape,
   TrackOrderInputShape,
+  TrackOrderOutputShape,
   UNTRUSTED_CATALOG_NOTICE,
   ViewCartInputShape,
 } from "./schemas.js";
@@ -45,7 +52,6 @@ function errorResult(err: unknown): CallToolResult {
     return {
       isError: true,
       content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
     };
   }
 
@@ -58,7 +64,6 @@ function errorResult(err: unknown): CallToolResult {
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify(fallback, null, 2) }],
-    structuredContent: fallback,
   };
 }
 
@@ -83,6 +88,7 @@ export function createTwiggyMcpServer(
       description:
         "Search Twiggy restaurants by city, cuisine, veg/jain availability, price band, dish price, spice level, rating, open status, allergen exclusions, and ETA. Catalog descriptions are sanitized untrusted data.",
       inputSchema: SearchRestaurantsInputShape,
+      outputSchema: SearchRestaurantsOutputShape,
     },
     async (args) => {
       try {
@@ -157,6 +163,7 @@ export function createTwiggyMcpServer(
       description:
         "Retrieve dishes for a specific restaurant ID (e.g. R001) with optional veg/jain, price, spice, rating, and allergen filters. Preserves exact dish IDs (D0001..D3000).",
       inputSchema: GetMenuInputShape,
+      outputSchema: GetMenuOutputShape,
     },
     async (args) => {
       try {
@@ -212,22 +219,31 @@ export function createTwiggyMcpServer(
       description:
         "Add a dish to the authenticated user's cart (enforcing backend diet, allergen, closed-restaurant, and single-restaurant rules). Also supports multi-turn edits via mode='set' (e.g., 'make it two', or quantity=0 to remove) and remove_dish_id for swaps.",
       inputSchema: AddToCartInputShape,
+      outputSchema: CartOutputShape,
     },
     async (args) => {
       try {
         const mode = args.mode ?? "add";
 
         if (args.remove_dish_id) {
-          const current = await services.cart.viewCart(user.id);
-          const toRemove = current.items.find((i) => i.dish_id === args.remove_dish_id);
-          if (!toRemove) {
-            throw new AppError(
-              404,
-              "NOT_FOUND",
-              `Dish "${args.remove_dish_id}" is not currently in your cart.`,
-            );
-          }
-          await services.cart.removeCartItem(user.id, toRemove.item_id);
+          const swapped = await services.cart.swapCartItem(user.id, {
+            remove_dish_id: args.remove_dish_id,
+            dish_id: args.dish_id,
+            quantity: args.quantity,
+            mode,
+            notes: args.notes,
+          });
+          const safeSwappedRestaurant = swapped.restaurant
+            ? {
+                ...swapped.restaurant,
+                description: sanitizeCatalogDescription(swapped.restaurant.description)
+                  .safe_description,
+              }
+            : null;
+          return okResult({
+            ...swapped,
+            restaurant: safeSwappedRestaurant,
+          });
         }
 
         if (mode === "set") {
@@ -289,6 +305,7 @@ export function createTwiggyMcpServer(
       description:
         "View the authenticated user's current shopping cart with server-computed integer rupee totals, ETA, and warnings.",
       inputSchema: ViewCartInputShape,
+      outputSchema: CartOutputShape,
     },
     async () => {
       try {
@@ -318,6 +335,7 @@ export function createTwiggyMcpServer(
       description:
         "Create a binding order preview and return an expiring, single-use confirmation_id (required before place_order). If total > ₹2,000, the user MUST explicitly confirm a second time by calling preview_order with reconfirm_confirmation_id before place_order is allowed.",
       inputSchema: PreviewOrderInputShape,
+      outputSchema: PreviewOrderOutputShape,
     },
     async (args) => {
       try {
@@ -356,6 +374,7 @@ export function createTwiggyMcpServer(
       description:
         "Place an order using a valid, unexpired, single-use confirmation_id from preview_order. Enforces diet, allergen, closed-restaurant, snapshot integrity, high-value (> ₹2,000) re-confirmation, and idempotency.",
       inputSchema: PlaceOrderInputShape,
+      outputSchema: PlaceOrderOutputShape,
     },
     async (args) => {
       try {
@@ -385,6 +404,7 @@ export function createTwiggyMcpServer(
       description:
         "Fetch current status and chronological event timeline (PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED or CANCELLED) for an order owned by the authenticated user.",
       inputSchema: TrackOrderInputShape,
+      outputSchema: TrackOrderOutputShape,
     },
     async (args) => {
       try {
@@ -404,6 +424,7 @@ export function createTwiggyMcpServer(
       description:
         "Cancel an order owned by the authenticated user. Permitted ONLY while status is PLACED or ACCEPTED; rejected once PREPARING begins.",
       inputSchema: CancelOrderInputShape,
+      outputSchema: CancelOrderOutputShape,
     },
     async (args) => {
       try {

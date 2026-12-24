@@ -1,4 +1,6 @@
-# Twiggy Genie — System Architecture
+# Twiggy Genie — System Architecture (Historical Milestone 1 Draft)
+
+> **Historical Planning Document:** This file preserves the original Milestone 1 preliminary architecture draft. For the **actual deployed production architecture**, see the root **[../ARCHITECTURE.md](../ARCHITECTURE.md)**.
 
 > **Document Purpose:** Defines the logical components, runtime boundaries, communication protocols, security model, and design invariants for Twiggy Genie.  
 > **Status:** Preliminary architecture pending Milestone 2 (Dataset Inspection) for final domain fields and MCP contract schemas.

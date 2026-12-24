@@ -5,6 +5,7 @@ import { advanceConfirmationStage, getConfirmationStage } from "./confirmation.j
 import { getCityWeather, getTimeContext } from "./context.js";
 import {
   formatGroupConstraintsSummary,
+  isBudgetResetRequest,
   isGroupResetRequest,
   parseGroupConstraints,
   validateGroupAddToCart,
@@ -126,9 +127,21 @@ export class GenieAgent {
 
     try {
       const prefs = await this.loadUserPrefs(params.userId);
-      // Parse or reset active server-side group constraints (persisted on conversation)
+      // Parse or reset active server-side group / explicit individual budget constraints
       if (isGroupResetRequest(params.message)) {
         conversation.groupConstraints = null;
+      } else if (isBudgetResetRequest(params.message)) {
+        if (conversation.groupConstraints) {
+          if ((conversation.groupConstraints.scope ?? "group") === "group") {
+            // Preserve group diet, Jain, and allergen protections when clearing only the budget!
+            conversation.groupConstraints = {
+              ...conversation.groupConstraints,
+              maxBudget: null,
+            };
+          } else {
+            conversation.groupConstraints = null;
+          }
+        }
       } else {
         const parsedGroup = parseGroupConstraints(
           params.message,
@@ -376,8 +389,10 @@ export class GenieAgent {
               message: gv.message,
             };
             const gvMsg =
-              `${gv.message}\n\n` +
-              `I did not modify your cart. If this is no longer a group order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails will stay active.`;
+              gv.code === "BUDGET_EXCEEDED"
+                ? `${gv.message}\n\nI did not modify your cart. You can raise your limit (e.g., "increase my budget to ₹600") or say "remove budget limit" — your account diet and allergen guardrails will stay active.`
+                : `${gv.message}\n\n` +
+                  `I did not modify your cart. If this is no longer a group order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails will stay active.`;
             fullText = gvMsg;
             yield { type: "text_delta", delta: gvMsg };
             await this.store.appendMessage(conversation, {
@@ -413,9 +428,12 @@ export class GenieAgent {
             code,
             message: msg,
           };
-          const hint = code.startsWith("GROUP_")
-            ? `\n\nI did not modify your cart. If this is a solo order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails remain active.`
-            : "\n\nI did not modify your cart.";
+          const hint =
+            code === "BUDGET_EXCEEDED"
+              ? `\n\nI did not modify your cart. You can raise your limit (e.g., "increase my budget to ₹600") or say "remove budget limit" — your account diet and allergen guardrails remain active.`
+              : code.startsWith("GROUP_")
+                ? `\n\nI did not modify your cart. If this is a solo order, click **Reset group** in the cart panel (or say "reset group mode") — your account diet and allergen guardrails remain active.`
+                : "\n\nI did not modify your cart.";
           fullText = `${msg}${hint}`;
           yield { type: "text_delta", delta: fullText };
           await this.store.appendMessage(conversation, {

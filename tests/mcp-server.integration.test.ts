@@ -518,4 +518,79 @@ describe.skipIf(!hasDb)("Milestone 5 — Remote MCP Server (/mcp over Streamable
       await clientB.close();
     }
   });
+
+  it("declares strict typed outputSchema on all 8 MCP tools in tools/list and validates structuredContent", async () => {
+    const token = await createEvalToken({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+    const client = await connectMcpClient(token);
+    try {
+      const listed = await client.listTools();
+      const expectedTools = [
+        "add_to_cart",
+        "cancel_order",
+        "get_menu",
+        "place_order",
+        "preview_order",
+        "search_restaurants",
+        "track_order",
+        "view_cart",
+      ];
+      expect(listed.tools.map((t) => t.name).sort()).toEqual(expectedTools);
+      for (const tool of listed.tools) {
+        expect(tool.outputSchema, `${tool.name} must expose outputSchema`).toBeDefined();
+        expect(tool.outputSchema?.type).toBe("object");
+        expect(Object.keys(tool.outputSchema?.properties ?? {}).length).toBeGreaterThan(0);
+      }
+
+      // Exercise every tool so MCP SDK validates every structuredContent payload against outputSchema
+      const sr = await client.callTool({ name: "search_restaurants", arguments: { city: "Bengaluru", limit: 2 } });
+      expect(sr.isError).toBeFalsy();
+      expect(sr.structuredContent).toBeDefined();
+
+      const gm = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R001" } });
+      expect(gm.isError).toBeFalsy();
+      expect(gm.structuredContent).toBeDefined();
+
+      const add = await client.callTool({ name: "add_to_cart", arguments: { dish_id: vegDish1, quantity: 1 } });
+      expect(add.isError).toBeFalsy();
+      expect(add.structuredContent).toBeDefined();
+
+      const vc = await client.callTool({ name: "view_cart", arguments: {} });
+      expect(vc.isError).toBeFalsy();
+      expect(vc.structuredContent).toBeDefined();
+
+      const prev = await client.callTool({ name: "preview_order", arguments: {} });
+      expect(prev.isError).toBeFalsy();
+      const confId = (prev.structuredContent as { confirmation_id: string }).confirmation_id;
+
+      const placed = await client.callTool({ name: "place_order", arguments: { confirmation_id: confId } });
+      expect(placed.isError).toBeFalsy();
+      const orderId = (placed.structuredContent as { order_id: string }).order_id;
+      createdOrderIds.push(orderId);
+
+      const tracked = await client.callTool({ name: "track_order", arguments: { order_id: orderId } });
+      expect(tracked.isError).toBeFalsy();
+      expect(tracked.structuredContent).toBeDefined();
+
+      const cancelled = await client.callTool({
+        name: "cancel_order",
+        arguments: { order_id: orderId, reason: "outputSchema verification" },
+      });
+      expect(cancelled.isError).toBeFalsy();
+      expect((cancelled.structuredContent as { status: string }).status).toBe("CANCELLED");
+
+      // Verify domain errors return isError=true without structuredContent so MCP SDK client does not throw schema errors
+      const errRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dish_id: peanutDish, quantity: 1 },
+      });
+      expect(errRes.isError).toBe(true);
+      expect(errRes.structuredContent).toBeUndefined();
+      const errPayload = JSON.parse(
+        ((errRes.content as Array<{ text?: string }>)[0]?.text ?? "{}"),
+      ) as { error?: { code?: string } };
+      expect(errPayload.error?.code).toBe("ALLERGEN_VIOLATION");
+    } finally {
+      await client.close();
+    }
+  });
 });
