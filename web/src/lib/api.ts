@@ -197,6 +197,10 @@ export class ApiError extends Error {
   }
 }
 
+function isWakeupStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
 async function apiFetch<T>(
   path: string,
   token: string | null,
@@ -208,16 +212,29 @@ async function apiFetch<T>(
     ...(init.headers as Record<string, string> | undefined),
   };
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError(
+      503,
+      "SERVICE_UNAVAILABLE",
+      "Could not reach the Twiggy Genie server. If it is waking up from sleep, please wait a few seconds and try again.",
+    );
+  }
   const isJson = res.headers.get("content-type")?.includes("application/json");
   const data = isJson ? await res.json() : null;
 
   if (!res.ok) {
     const errObj = data?.error;
+    const fallbackMessage = isWakeupStatus(res.status)
+      ? "The server is waking up from sleep. Please wait a few seconds and retry."
+      : `Request failed (${res.status})`;
     throw new ApiError(
       res.status,
-      errObj?.code ?? "REQUEST_FAILED",
-      errObj?.message ?? `Request failed (${res.status})`,
+      errObj?.code ?? (isWakeupStatus(res.status) ? "SERVICE_UNAVAILABLE" : "REQUEST_FAILED"),
+      errObj?.message ?? fallbackMessage,
     );
   }
   return data as T;
@@ -412,19 +429,31 @@ export const api = {
     onEvent: (event: AgentSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const res = await fetch(`${API_BASE}/api/chat`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-      signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new ApiError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Could not reach the Twiggy Genie server. If it is waking up from sleep, please wait a few seconds and try again.",
+      );
+    }
 
     if (!res.ok) {
-      let msg = `Chat request failed (${res.status})`;
-      let code = "CHAT_FAILED";
+      let msg = isWakeupStatus(res.status)
+        ? "The server is waking up from sleep. Please wait a few seconds and retry."
+        : `Chat request failed (${res.status})`;
+      let code = isWakeupStatus(res.status) ? "SERVICE_UNAVAILABLE" : "CHAT_FAILED";
       try {
         const body = await res.json();
         if (body?.error?.message) msg = body.error.message;

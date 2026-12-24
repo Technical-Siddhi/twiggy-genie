@@ -24,7 +24,7 @@ import { ProfileModal } from "./components/ProfileModal";
 import { Sidebar } from "./components/Sidebar";
 
 export function App() {
-  const { token, user, loading, logout } = useAuth();
+  const { token, user, loading, sessionError, refreshUser, logout } = useAuth();
   const [activeView, setActiveView] = useState<"chat" | "orders">("chat");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -471,10 +471,45 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#FAF7F2]">
+      <div className="flex h-screen items-center justify-center bg-[#FAF7F2] px-6 text-center">
         <div className="flex flex-col items-center gap-3">
           <BrandLogo />
-          <div className="text-xs text-[#78716C]">Loading your dining profile...</div>
+          <div className="text-xs text-[#57534E]">Loading your dining profile...</div>
+          <div className="max-w-xs text-[11px] text-[#A8A29E]">
+            First visit after idle can take ~30–50 seconds while the server wakes up.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (token && !user && sessionError) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#FAF7F2] px-6">
+        <div className="w-full max-w-md rounded-2xl border border-[#E7E0D6] bg-white p-6 text-center shadow-sm">
+          <div className="mb-3 flex justify-center">
+            <BrandLogo compact />
+          </div>
+          <h1 className="font-display text-lg font-bold text-[#1C1917]">
+            Connecting to Twiggy Genie
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-[#57534E]">{sessionError}</p>
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshUser()}
+              className="rounded-xl bg-[#E85D04] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C2410C]"
+            >
+              Retry connection
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="rounded-xl border border-[#E7E0D6] px-4 py-2 text-xs font-medium text-[#44403C] hover:bg-[#F3EDE4]"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </div>
     );

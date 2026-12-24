@@ -9,7 +9,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { OrderHistoryView } from "../components/OrderHistoryView";
 import { PreviewCard } from "../components/PreviewCard";
 import { ToolTracePanel } from "../components/ToolTracePanel";
-import { AuthProvider } from "../context/AuthContext";
+import { AuthProvider, useAuth } from "../context/AuthContext";
 import { ApiError, api, mergeOrderMonotonic, normalizeOrder, normalizePreview } from "../lib/api";
 import { COMMON_ALLERGENS, type CartView } from "../lib/types";
 
@@ -628,6 +628,66 @@ describe("Consolidated bug-fix regression tests", () => {
       expect(onSend).not.toHaveBeenCalled();
     } finally {
       w.SpeechRecognition = orig;
+    }
+  });
+});
+
+describe("Vercel / cold-start resilience tests", () => {
+  it("preserves stored JWT on transient 503 cold-start error and clears it on 401", async () => {
+    function SessionProbe() {
+      const { token, sessionError } = useAuth();
+      return (
+        <div>
+          <span data-testid="tok">{token ?? "NONE"}</span>
+          <span data-testid="err">{sessionError ?? "OK"}</span>
+        </div>
+      );
+    }
+
+    window.localStorage.setItem("twiggy_genie_token", "test-jwt-123");
+    const me503 = vi
+      .spyOn(api, "me")
+      .mockRejectedValueOnce(new ApiError(503, "SERVICE_UNAVAILABLE", "Server waking up"));
+
+    const { unmount } = render(
+      <AuthProvider>
+        <SessionProbe />
+      </AuthProvider>,
+    );
+    expect(await screen.findByText("Server waking up")).toBeInTheDocument();
+    expect(screen.getByTestId("tok")).toHaveTextContent("test-jwt-123");
+    expect(window.localStorage.getItem("twiggy_genie_token")).toBe("test-jwt-123");
+    unmount();
+    me503.mockRestore();
+
+    const me401 = vi
+      .spyOn(api, "me")
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHORIZED", "Invalid token"));
+    render(
+      <AuthProvider>
+        <SessionProbe />
+      </AuthProvider>,
+    );
+    expect(await screen.findByTestId("tok")).toHaveTextContent("NONE");
+    expect(window.localStorage.getItem("twiggy_genie_token")).toBeNull();
+    me401.mockRestore();
+  });
+
+  it("maps 503 responses to a friendly waking-up error without auto-retrying mutations", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("", { status: 503, headers: { "content-type": "text/html" } }),
+    );
+    try {
+      await expect(
+        api.placeOrder("tok", {
+          confirmation_id: "11111111-2222-3333-4444-555555555555",
+          idempotency_key: "idem-1",
+        }),
+      ).rejects.toThrow(/waking up from sleep/i);
+      // Critical safety check: NEVER retry non-idempotent order placement automatically!
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });
